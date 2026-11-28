@@ -53,11 +53,12 @@ Both install modes set F6 and Shift+Down to decrease Codex reasoning effort
 and F7 and Shift+Up to increase it. Each install reapplies these bindings in
 `~/.codex/config.toml` and preserves the rest of the file.
 
-The Obsidian-related skills (`obsidian-cli`, `obsidian-bases`, `obsidian-markdown`,
-`json-canvas`) and the GitHub workflow skills (`github`, `gh-address-comments`,
-`gh-fix-ci`, `gh-yeet`) are also exposed through symlinks under
-`.agents/skills/`, so Stow links them into `~/.agents/skills` for
-agent-agnostic use.
+The GitHub workflow skills (`github`, `gh-address-comments`, `gh-fix-ci`,
+`gh-yeet`) are also exposed through symlinks under `.agents/skills/`, so Stow
+links them into `~/.agents/skills` for agent-agnostic use.
+
+Install Obsidian skills through the [official Obsidian plugin](https://github.com/obsidianmd/obsidian-skills#installation)
+for your agent. The dotfiles installer cleans up links from the previous Stow-managed installation.
 
 ### Bambu printing tools (macOS)
 
