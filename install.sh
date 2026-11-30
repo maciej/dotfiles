@@ -41,7 +41,8 @@ Options:
                        default marker exists, and remove that marker.
   --no-local           Alias for --system.
   --show-mode          Print the effective mode (local or system) and exit
-                       without installing or changing the saved default.
+                       without applying dotfiles or changing the saved
+                       default. May bootstrap the installer runtime.
   --with GROUP         Include optional tool group(s). May be repeated or use
                        comma-separated values. Available groups:
                        k8s (kubectl, kubie). Not valid with --local.
@@ -133,7 +134,7 @@ ensure_uv_bootstrap() {
     installed=true
   fi
 
-  if args_include --upgrade "$@"; then
+  if args_include --upgrade "$@" && ! args_include --show-mode "$@"; then
     upgrade=true
   fi
 
@@ -149,6 +150,15 @@ ensure_uv_bootstrap() {
     return 0
   fi
 
+  if [[ "${installed}" == "false" && -t 0 && -t 2 ]]; then
+    local answer
+    printf 'Install uv in %s to run the dotfiles installer? [y/N] ' "${HOME}/.local/bin" >&2
+    if ! IFS= read -r answer || [[ ! "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+      bootstrap_status FAIL uv "Installation declined"
+      return 1
+    fi
+  fi
+
   install_or_upgrade_local_uv "${installed}"
   ensure_user_local_bin_on_path
 }
@@ -156,6 +166,9 @@ ensure_uv_bootstrap() {
 bootstrap_repo_if_needed() {
   case "${SCRIPT_SOURCE}" in
     ""|/dev/stdin|/dev/fd/*|stdin|-)
+      if args_include --show-mode "$@"; then
+        return 0
+      fi
       if [[ ! -d "${DOTFILES_DIR}" ]]; then
         command -v git >/dev/null 2>&1 || {
           bootstrap_status FAIL Clone "Git is required to bootstrap the checkout"
@@ -177,43 +190,32 @@ bootstrap_repo_if_needed() {
       ;;
     *)
       DOTFILES_DIR="$(cd "$(dirname "${SCRIPT_SOURCE}")" && pwd)"
-      if args_include --verbose "$@"; then
-        bootstrap_status INFO Checkout "Using ${DOTFILES_DIR}"
-      fi
       ;;
   esac
 }
 
 main() {
   local uv_bin
-  local arg
+  local bootstrap_fd=1
 
   if args_include --help "$@"; then
     print_help
     return 0
   fi
 
-  for arg in "$@"; do
-    if [[ "${arg}" == "--show-mode" ]]; then
-      case "${SCRIPT_SOURCE}" in
-        ""|/dev/stdin|/dev/fd/*|stdin|-) ;;
-        *) DOTFILES_DIR="$(cd "$(dirname "${SCRIPT_SOURCE}")" && pwd)" ;;
-      esac
-      if [[ ! -f "${DOTFILES_DIR}/src/dotfiles_install/__main__.py" ]]; then
-        bootstrap_status FAIL Checkout "--show-mode requires an existing dotfiles checkout"
-        return 1
-      fi
-      if ! command -v python3 >/dev/null 2>&1; then
-        bootstrap_status FAIL Python "--show-mode requires python3"
-        return 1
-      fi
-      export DOTFILES_DIR
-      exec python3 -B "${DOTFILES_DIR}/src/dotfiles_install/__main__.py" "$@"
-    fi
-  done
-
   bootstrap_repo_if_needed "$@"
-  ensure_uv_bootstrap "$@"
+  if args_include --show-mode "$@"; then
+    if [[ ! -f "${DOTFILES_DIR}/src/dotfiles_install/__main__.py" ]]; then
+      bootstrap_status FAIL Checkout "--show-mode requires an existing dotfiles checkout"
+      return 1
+    fi
+    bootstrap_fd=2
+  fi
+
+  if args_include --verbose "$@"; then
+    bootstrap_status INFO Checkout "Using ${DOTFILES_DIR}" >&"${bootstrap_fd}"
+  fi
+  ensure_uv_bootstrap "$@" >&"${bootstrap_fd}"
 
   if ! uv_bin="$(resolve_uv_bin)"; then
     bootstrap_status FAIL uv "uv is required to run the dotfiles installer"

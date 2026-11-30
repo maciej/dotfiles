@@ -5,6 +5,10 @@ import stat
 from collections.abc import MutableMapping
 from tempfile import NamedTemporaryFile
 
+import tomlkit
+from tomlkit.exceptions import ParseError
+from tomlkit.items import InlineTable
+
 from . import state
 from .core import home_dir
 from .errors import InstallerError
@@ -16,11 +20,6 @@ CODEX_REASONING_KEYBINDINGS = {
 
 
 def sync_codex_keybindings() -> None:
-    # --show-mode loads the installer with system Python and no dependencies.
-    import tomlkit
-    from tomlkit.exceptions import ParseError
-    from tomlkit.items import InlineTable
-
     config = home_dir() / ".codex/config.toml"
     temporary_path = None
     try:

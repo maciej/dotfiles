@@ -32,11 +32,15 @@ Passing `--local` writes `${XDG_CONFIG_HOME:-~/.config}/dotfiles/install-mode`,
 so future installs on that host default to local mode. Pass `--system` to run
 a full system install again and remove that marker (`--no-local` remains an alias).
 
-Run `./install.sh --show-mode` to print `local` or `system` and exit without
-installing anything or changing the saved default. This query uses a checkout
-and Python 3.9 or newer without bootstrapping uv. It also accepts mode overrides
-(for example, `./install.sh --system --show-mode`) and optional groups to report
-the mode that invocation would use. Normal installs log their effective mode.
+Run `./install.sh --show-mode` to print `local` or `system` without applying
+dotfiles or changing the saved default. The query requires a checkout and uses
+the same uv-managed Python runtime as an install. Either command may download
+the runtime. If uv is missing and the command runs from an interactive
+terminal, the installer asks before installing uv. Noninteractive runs and
+upgrades of an existing uv proceed without that prompt.
+
+The query accepts mode overrides such as `./install.sh --system --show-mode`
+and optional groups. Normal installs log their effective mode.
 
 For fleet installs, `deploy.sh --upgrade` reads SSH destinations from the
 private `${XDG_CONFIG_HOME:-~/.config}/deploy/deploy-hosts` inventory. Put one

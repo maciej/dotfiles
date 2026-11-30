@@ -149,7 +149,8 @@ Options:
                        default marker exists, and remove that marker.
   --no-local           Alias for --system.
   --show-mode          Print the effective mode (local or system) and exit
-                       without installing or changing the saved default.
+                       without applying dotfiles or changing the saved
+                       default. May bootstrap the installer runtime.
   --with GROUP         Include optional tool group(s). May be repeated or use
                        comma-separated values. Available groups:
                        k8s (kubectl, kubie). Not valid with --local.

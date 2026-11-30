@@ -114,7 +114,7 @@ if [[ -d "${HOME}/.dotfiles/.git" ]]; then
     fi
   fi
 
-  remote_cmd+=$'\nelse\n  curl -fsSL https://raw.githubusercontent.com/maciej/dotfiles/main/install.sh | bash -s --'
+  remote_cmd+=$' </dev/null\nelse\n  curl -fsSL https://raw.githubusercontent.com/maciej/dotfiles/main/install.sh | bash -s --'
   if (( ${#install_args[@]} > 0 )); then
     local arg
     for arg in "${install_args[@]}"; do

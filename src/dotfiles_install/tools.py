@@ -8,6 +8,8 @@ import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import tomllib
+
 from . import state
 from .config import (
     BAT_TEMP_MIN_FREE_BYTES,
@@ -52,8 +54,6 @@ from .package_managers import (
 
 
 def cargo_manages_worktrunk() -> bool:
-    import tomllib
-
     roots = {home_dir() / ".cargo"}
     for name in ("CARGO_HOME", "CARGO_INSTALL_ROOT"):
         if value := os.environ.get(name):
