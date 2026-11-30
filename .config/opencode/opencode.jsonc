@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Allow OpenCode to work with temporary files on Linux and macOS.
+  "permission": {
+    "read": { "/tmp/**": "allow", "/private/tmp/**": "allow" },
+    "edit": { "/tmp/**": "allow", "/private/tmp/**": "allow" }
+  }
+}

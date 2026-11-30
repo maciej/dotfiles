@@ -121,3 +121,23 @@ That command updates the tracked shared settings file, writes local-only keys li
 `./scripts/zed-settings push` now prints the exact diff it is pushing into `~/.config/zed/settings.json` before it writes the merged file. `push` and `pull` also treat no-op runs as success even when mtimes differ, so a newer destination only blocks the command when content would actually change. Pass `--quiet` to either subcommand if you want the old silent behavior.
 
 Both `push` and `pull` refuse to overwrite a newer destination file by default: `push` will not replace a newer live `~/.config/zed/settings.json`, and `pull` will not replace newer tracked or local source files. Use `--force` only when you intentionally want the command’s source side to win.
+
+### OpenCode settings workflow
+
+Edit `.config/opencode/opencode.jsonc` in the checkout for shared settings.
+Every `./install.sh` run applies changes from that basis to the writable
+`~/.config/opencode/opencode.jsonc` (or the same path under `XDG_CONFIG_HOME`).
+Use the live file for machine-specific MCP servers, provider settings, and
+other local edits. To share a local setting, copy the selected setting and its
+comment into the basis.
+
+The installer remembers the last applied basis next to the live file. It
+applies shared additions, updates, deletions, and comment changes, and keeps
+unrelated local settings and comments. If the basis and the live file change
+the same setting differently, reconcile the reported path and rerun the
+installer. Arrays are merged as whole values.
+
+The first install consolidates older OpenCode files into the live config.
+It preserves regular legacy files with a `.pre-dotfiles-sync` suffix and
+replaces the old Stow link. The SolidCraft server from that link is carried
+over when SolidCraft is installed.

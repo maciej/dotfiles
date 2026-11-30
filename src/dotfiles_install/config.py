@@ -96,6 +96,7 @@ LEGACY_STOW_PATHS = [
     ".codex/skills/obsidian-markdown",
     ".codex/skills/playwright",
     ".config/opencode/commands/fix-mr.md",
+    ".config/opencode/opencode.json",
     ".config/opencode/skills/gitlab",
     ".config/opencode/skills/playwright-cli",
     ".shell_paths",

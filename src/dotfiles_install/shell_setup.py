@@ -13,6 +13,7 @@ from .codex_config import sync_codex_keybindings
 from .config import LEGACY_STOW_PATHS, PRECREATED_STOW_DIRECTORIES
 from .core import command_exists, home_dir, path_is_inside, run, uname
 from .errors import InstallerError
+from .opencode_config import sync_opencode_config
 from .options import Options
 from .output import status
 
@@ -317,6 +318,7 @@ def rebuild_bat_cache() -> None:
 
 def finish_stow_and_shell_setup(options: Options) -> None:
     validate_legacy_stow_targets()
+    sync_opencode_config()
     remove_legacy_stow_targets()
     ensure_precreated_stow_directories()
     ensure_ssh_config_fragment_directory()
