@@ -15,4 +15,5 @@ _arguments \
   '*--with=[Include an optional tool group]:tool group:(k8s)' \
   '--upgrade[Upgrade managed Helix and Codex CLI installations]' \
   '--sync-zed-settings[Regenerate Zed settings after linking dotfiles]' \
+  '--verbose[Show individual package checks and filesystem changes]' \
   '--help[Show help and exit]'

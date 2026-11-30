@@ -8,17 +8,26 @@ SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"
 SCRIPT_SOURCED=false
 (return 0 2>/dev/null) && SCRIPT_SOURCED=true
 
-log() {
-  printf "[dotfiles] %s\n" "$1"
-}
+bootstrap_status() {
+  local label="$1" stage="$2" message="$3"
+  local color="" fd=1 padding
 
-log_err() {
-  printf "[dotfiles] %s\n" "$1" >&2
+  case "${label}" in
+    RUN) color=36 ;;
+    SKIP) color=33 ;;
+    FAIL) color=31; fd=2 ;;
+  esac
+
+  padding=$((6 - ${#label}))
+  if [[ -n "${color}" && -t "${fd}" && -z "${NO_COLOR:-}" && "${TERM:-}" != "dumb" ]]; then
+    label=$'\033['"${color}"$'m'"${label}"$'\033[0m'
+  fi
+  printf '  %s%*s%-16s  %s\n' "${label}" "${padding}" '' "${stage}" "${message}" >&"${fd}"
 }
 
 print_help() {
   cat <<EOF
-Usage: install.sh [--local | --system] [--show-mode] [--with GROUP[,GROUP...]] [--upgrade] [--sync-zed-settings] [--help]
+Usage: install.sh [--local | --system] [--show-mode] [--with GROUP[,GROUP...]] [--upgrade] [--sync-zed-settings] [--verbose] [--help]
 
 Install dotfiles packages and link configuration files.
 
@@ -41,27 +50,18 @@ Options:
                        upgrade or brew upgrade.
   --sync-zed-settings  Regenerate ~/.config/zed/settings.json from the tracked
                        shared settings after linking dotfiles.
+  --verbose            Show individual package checks and filesystem changes.
   --help               Show this help message and exit.
 EOF
 }
 
-args_include_help() {
+args_include() {
+  local option="$1"
   local arg
 
+  shift
   for arg in "$@"; do
-    if [[ "${arg}" == "--help" ]]; then
-      return 0
-    fi
-  done
-
-  return 1
-}
-
-args_include_upgrade() {
-  local arg
-
-  for arg in "$@"; do
-    if [[ "${arg}" == "--upgrade" ]]; then
+    if [[ "${arg}" == "${option}" ]]; then
       return 0
     fi
   done
@@ -97,27 +97,29 @@ resolve_uv_bin() {
 
 install_or_upgrade_local_uv() {
   local installed="$1"
+  local action=Installing
+  local -a fetch
 
   if command -v curl >/dev/null 2>&1; then
-    if [[ "${installed}" == "true" ]]; then
-      log "Upgrading uv via Astral official installer"
-    else
-      log "Installing uv via Astral official installer"
-    fi
-    curl -LsSf https://astral.sh/uv/install.sh \
-      | env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh
+    fetch=(curl -LsSf)
   elif command -v wget >/dev/null 2>&1; then
-    if [[ "${installed}" == "true" ]]; then
-      log "Upgrading uv via Astral official installer"
-    else
-      log "Installing uv via Astral official installer"
-    fi
-    wget -qO- https://astral.sh/uv/install.sh \
-      | env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh
+    fetch=(wget -qO-)
   else
-    log_err "uv installer requires curl or wget"
+    bootstrap_status FAIL uv "The uv installer requires curl or wget"
     return 1
   fi
+
+  if [[ "${installed}" == "true" ]]; then
+    action=Upgrading
+  fi
+  bootstrap_status RUN uv "${action} via the Astral installer"
+  "${fetch[@]}" https://astral.sh/uv/install.sh \
+    | env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh \
+    || {
+      local exit_code=$?
+      bootstrap_status FAIL uv "Astral installer exited with status ${exit_code}"
+      return "${exit_code}"
+    }
 }
 
 ensure_uv_bootstrap() {
@@ -131,17 +133,19 @@ ensure_uv_bootstrap() {
     installed=true
   fi
 
-  if args_include_upgrade "$@"; then
+  if args_include --upgrade "$@"; then
     upgrade=true
   fi
 
   if [[ "${installed}" == "true" && "${upgrade}" != "true" ]]; then
-    log "uv already installed"
+    if args_include --verbose "$@"; then
+      bootstrap_status INFO uv "Already installed"
+    fi
     return 0
   fi
 
   if [[ "${installed}" == "true" && "${upgrade}" == "true" && ! -x "${local_uv}" ]]; then
-    log "uv already installed outside ~/.local/bin; skipping bootstrap upgrade"
+    bootstrap_status SKIP uv "Installed outside ~/.local/bin"
     return 0
   fi
 
@@ -151,33 +155,21 @@ ensure_uv_bootstrap() {
 
 bootstrap_repo_if_needed() {
   case "${SCRIPT_SOURCE}" in
-    "")
-      log "Running installer from stdin; bootstrapping repository in ${DOTFILES_DIR}"
+    ""|/dev/stdin|/dev/fd/*|stdin|-)
       if [[ ! -d "${DOTFILES_DIR}" ]]; then
         command -v git >/dev/null 2>&1 || {
-          log_err "git is required to bootstrap dotfiles from a remote installer."
+          bootstrap_status FAIL Clone "Git is required to bootstrap the checkout"
           exit 1
         }
-        git clone --depth 1 "${DOTFILES_REPO_URL}" "${DOTFILES_DIR}"
-      elif [[ ! -d "${DOTFILES_DIR}/.git" ]]; then
-        log_err "Destination exists but is not a git repository: ${DOTFILES_DIR}"
-        log_err "Set DOTFILES_DIR to a different path and retry."
-        exit 1
-      fi
-
-      exec bash "${DOTFILES_DIR}/install.sh" "$@"
-      ;;
-    /dev/stdin|/dev/fd/*|stdin|-)
-      log "Running installer from stdin; bootstrapping repository in ${DOTFILES_DIR}"
-      if [[ ! -d "${DOTFILES_DIR}" ]]; then
-        command -v git >/dev/null 2>&1 || {
-          log_err "git is required to bootstrap dotfiles from a remote installer."
-          exit 1
+        bootstrap_status RUN Clone "Cloning dotfiles into ${DOTFILES_DIR}"
+        git clone --depth 1 "${DOTFILES_REPO_URL}" "${DOTFILES_DIR}" || {
+          local exit_code=$?
+          bootstrap_status FAIL Clone "git clone exited with status ${exit_code}"
+          return "${exit_code}"
         }
-        git clone --depth 1 "${DOTFILES_REPO_URL}" "${DOTFILES_DIR}"
       elif [[ ! -d "${DOTFILES_DIR}/.git" ]]; then
-        log_err "Destination exists but is not a git repository: ${DOTFILES_DIR}"
-        log_err "Set DOTFILES_DIR to a different path and retry."
+        bootstrap_status FAIL Clone "Destination is not a git checkout: ${DOTFILES_DIR}"
+        printf '        Set DOTFILES_DIR to a different path and retry.\n' >&2
         exit 1
       fi
 
@@ -185,7 +177,9 @@ bootstrap_repo_if_needed() {
       ;;
     *)
       DOTFILES_DIR="$(cd "$(dirname "${SCRIPT_SOURCE}")" && pwd)"
-      log "Using existing script location at ${DOTFILES_DIR}"
+      if args_include --verbose "$@"; then
+        bootstrap_status INFO Checkout "Using ${DOTFILES_DIR}"
+      fi
       ;;
   esac
 }
@@ -194,7 +188,7 @@ main() {
   local uv_bin
   local arg
 
-  if args_include_help "$@"; then
+  if args_include --help "$@"; then
     print_help
     return 0
   fi
@@ -206,11 +200,11 @@ main() {
         *) DOTFILES_DIR="$(cd "$(dirname "${SCRIPT_SOURCE}")" && pwd)" ;;
       esac
       if [[ ! -f "${DOTFILES_DIR}/src/dotfiles_install/__main__.py" ]]; then
-        log_err "--show-mode requires an existing dotfiles checkout."
+        bootstrap_status FAIL Checkout "--show-mode requires an existing dotfiles checkout"
         return 1
       fi
       if ! command -v python3 >/dev/null 2>&1; then
-        log_err "--show-mode requires python3; no tools will be installed."
+        bootstrap_status FAIL Python "--show-mode requires python3"
         return 1
       fi
       export DOTFILES_DIR
@@ -222,7 +216,7 @@ main() {
   ensure_uv_bootstrap "$@"
 
   if ! uv_bin="$(resolve_uv_bin)"; then
-    log_err "uv is required to run the dotfiles installer."
+    bootstrap_status FAIL uv "uv is required to run the dotfiles installer"
     return 1
   fi
 

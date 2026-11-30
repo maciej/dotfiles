@@ -7,7 +7,8 @@ import pytest
 from helpers import ROOT_DIR, assert_file_equals, make_executable
 
 
-def test_install_sh_delegates_to_uv_script(temp_home: Path) -> None:
+@pytest.mark.parametrize("verbose", [False, True])
+def test_install_sh_delegates_to_uv_script(temp_home: Path, verbose: bool) -> None:
     uv_log = temp_home / "uv.log"
     local_bin = temp_home / ".local/bin"
     local_bin.mkdir(parents=True)
@@ -19,17 +20,21 @@ def test_install_sh_delegates_to_uv_script(temp_home: Path) -> None:
         """,
     )
 
+    args = ["--local", "--verbose"] if verbose else ["--local"]
     result = subprocess.run(
-        ["bash", str(ROOT_DIR / "install.sh"), "--local"],
+        ["bash", str(ROOT_DIR / "install.sh"), *args],
         check=False,
         capture_output=True,
         text=True,
     )
 
     assert result.returncode == 0, result.stderr
+    assert ("Already installed" in result.stdout) == verbose
+    assert ("Checkout" in result.stdout) == verbose
+    assert "\x1b" not in result.stdout
     assert_file_equals(
         uv_log,
-        f"run --script {ROOT_DIR / 'src/dotfiles_install/__main__.py'} --local",
+        f"run --script {ROOT_DIR / 'src/dotfiles_install/__main__.py'} {' '.join(args)}",
     )
 
 
@@ -43,6 +48,7 @@ def test_install_sh_delegates_to_uv_script(temp_home: Path) -> None:
         (["--no-local"], "system"),
         (["--with", "k8s"], "system"),
         (["--upgrade"], None),
+        (["--verbose"], None),
     ],
 )
 def test_show_mode_is_read_only(

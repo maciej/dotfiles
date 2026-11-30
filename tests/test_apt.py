@@ -7,6 +7,7 @@ import pytest
 from helpers import assert_file_equals, make_executable
 
 import dotfiles_install as installer
+from dotfiles_install import state
 
 
 @pytest.fixture
@@ -64,17 +65,25 @@ def fake_apt(fake_bin: Path, temp_home: Path) -> Path:
     return log_file
 
 
-def test_apt_skips_unavailable_optional_packages(fake_apt: Path) -> None:
-    os.environ["APT_TEST_AVAILABLE"] = "curl git"
-    os.environ["APT_TEST_INSTALLED"] = ""
+@pytest.mark.parametrize("verbose", [False, True])
+def test_apt_skips_unavailable_optional_packages(
+    fake_apt: Path, capsys: pytest.CaptureFixture[str], verbose: bool,
+) -> None:
+    os.environ["APT_TEST_INSTALLED"] = "curl"
+    os.environ["APT_TEST_AVAILABLE"] = "git"
+    state.CURRENT_OPTIONS.verbose = verbose
 
     installer.install_apt_packages(["curl", "git"], ["lazygit"])
 
     assert_file_equals(
         fake_apt,
         "apt-get update\n"
-        "apt-get install -y curl git",
+        "apt-get install -y git",
     )
+    output = capsys.readouterr().out
+    assert ("Already installed: curl" in output) == verbose
+    assert "Optional packages unavailable: lazygit" in output
+    assert "2 packages ready" in output
 
 
 def test_apt_fails_when_required_package_is_unavailable(fake_apt: Path) -> None:

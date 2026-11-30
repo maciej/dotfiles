@@ -130,7 +130,7 @@ WORKTRUNK_LINUX_SHA256 = {
 WORKTRUNK_TEMP_MIN_FREE_BYTES = 32 * MIB
 
 HELP_TEXT = """\
-Usage: install.sh [--local | --system] [--show-mode] [--with GROUP[,GROUP...]] [--upgrade] [--sync-zed-settings] [--help]
+Usage: install.sh [--local | --system] [--show-mode] [--with GROUP[,GROUP...]] [--upgrade] [--sync-zed-settings] [--verbose] [--help]
 
 Install dotfiles packages and link configuration files.
 
@@ -153,5 +153,6 @@ Options:
                        not run apt upgrade or brew upgrade.
   --sync-zed-settings  Regenerate ~/.config/zed/settings.json from the tracked
                        shared settings after linking dotfiles.
+  --verbose            Show individual package checks and filesystem changes.
   --help               Show this help message and exit.
 """

@@ -3,15 +3,18 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from . import state
 from .codex_config import sync_codex_keybindings
 from .config import LEGACY_STOW_PATHS, PRECREATED_STOW_DIRECTORIES
-from .core import command_exists, home_dir, log, log_err, path_is_inside, run, uname
+from .core import command_exists, home_dir, path_is_inside, run, uname
 from .errors import InstallerError
 from .options import Options
+from .output import status
 
 
 def home_relative_paths(paths: Sequence[str]) -> list[Path]:
@@ -43,9 +46,9 @@ def remove_legacy_stow_targets() -> None:
         elif path.is_dir():
             remove_legacy_stow_directory(path)
         elif path.exists():
-            log(f"Legacy path exists but is not a symlink; leaving it in place: {path}")
+            state.detail("Stow", f"Kept legacy file: {path}")
         else:
-            log(f"No legacy stow target found: {path}")
+            state.detail("Stow", f"No legacy target at {path}")
 
 
 def remove_legacy_symlink(path: Path) -> None:
@@ -53,7 +56,7 @@ def remove_legacy_symlink(path: Path) -> None:
     try:
         resolved_target = resolve_symlink_target_lexically(path, link_target)
     except OSError:
-        log(f"Could not resolve legacy symlink target; leaving it in place: {path}")
+        status("WARN", "Stow", f"Could not resolve legacy symlink: {path}")
         return
 
     if resolved_target == state.DOTFILES_DIR or path_is_inside(
@@ -61,9 +64,9 @@ def remove_legacy_symlink(path: Path) -> None:
         state.DOTFILES_DIR,
     ):
         path.unlink()
-        log(f"Removed legacy stow target: {path}")
+        state.detail("Stow", f"Removed legacy target: {path}")
     else:
-        log(f"Legacy path points outside this dotfiles repo; leaving it in place: {path}")
+        state.detail("Stow", f"Kept legacy link pointing outside the checkout: {path}")
 
 
 def remove_legacy_stow_directory(path: Path) -> None:
@@ -71,7 +74,7 @@ def remove_legacy_stow_directory(path: Path) -> None:
         for name in [*dirnames, *filenames]:
             entry = Path(directory) / name
             if not entry.is_symlink():
-                log(f"Legacy path contains a non-symlink entry; leaving it in place: {entry}")
+                state.detail("Stow", f"Kept legacy entry: {entry}")
                 continue
             remove_legacy_symlink(entry)
     prune_empty_legacy_directories(path)
@@ -84,7 +87,7 @@ def prune_empty_legacy_directories(path: Path) -> None:
     for entry in sorted(directories, key=lambda item: len(item.parts), reverse=True):
         if entry.is_dir() and not entry.is_symlink() and not any(entry.iterdir()):
             entry.rmdir()
-            log(f"Removed empty legacy directory: {entry}")
+            state.detail("Stow", f"Removed empty legacy directory: {entry}")
 
 
 def resolve_symlink_target_lexically(link_path: Path, link_target: str) -> Path:
@@ -95,19 +98,14 @@ def resolve_symlink_target_lexically(link_path: Path, link_target: str) -> Path:
 
 
 def warn_precreated_stow_directory_is_symlink(directory: Path) -> None:
-    banner = "!" * 72
-    log_err(banner)
-    log_err(f"WARNING: {directory} is a symlink, not a real directory.")
-    log_err(f"  It points to: {os.readlink(directory)}")
-    log_err("  This directory must be a real directory so stow links files into it")
-    log_err("  individually. As a symlink into the dotfiles repo, any file the app")
-    log_err("  writes here (including secrets) lands in the git working tree.")
-    log_err("  Leaving it untouched. To fix it manually:")
-    log_err("    1. Move any untracked files out of the repo copy of this directory.")
-    log_err(f"    2. rm {directory}  (removes only the symlink)")
-    log_err(f"    3. mkdir {directory} and put the untracked files back in it.")
-    log_err("    4. Re-run the installer (or stow -v --no-folding . from the repo).")
-    log_err(banner)
+    status(
+        "WARN", "Stow",
+        f"Kept directory symlink at {directory}\n"
+        f"Target: {os.readlink(directory)}\n"
+        "App writes through a symlink into the checkout can include secrets.\n"
+        "Move untracked files out of the checkout copy, replace the symlink with a real\n"
+        "directory, restore those files there, and rerun the installer.",
+    )
 
 
 def ensure_precreated_stow_directories() -> None:
@@ -116,7 +114,7 @@ def ensure_precreated_stow_directories() -> None:
             warn_precreated_stow_directory_is_symlink(directory)
             continue
         directory.mkdir(parents=True, exist_ok=True)
-        log(f"Ensured directory exists before stow: {directory}")
+        state.detail("Stow", f"Directory ready: {directory}")
 
 
 def ensure_ssh_config_fragment_directory() -> None:
@@ -128,7 +126,7 @@ def ensure_ssh_config_fragment_directory() -> None:
     include_dir.mkdir(parents=True, exist_ok=True)
     ssh_dir.chmod(0o700)
     include_dir.chmod(0o700)
-    log(f"Ensured SSH config fragment directory exists: {include_dir}")
+    state.detail("SSH", f"Fragment directory ready: {include_dir}")
 
 
 def ssh_config_has_include(config_file: Path, include_pattern: str) -> bool:
@@ -158,14 +156,14 @@ def ensure_ssh_config_include() -> None:
         fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as handle:
             handle.write(f"{include_line}\n")
-        log(f"Created SSH config with fragment include: {config_file}")
+        state.detail("SSH", f"Created config with fragment include: {config_file}")
         return
 
     if not config_file.is_file():
         raise InstallerError(f"SSH config exists but is not a regular file: {config_file}")
 
     if ssh_config_has_include(config_file, include_pattern):
-        log(f"SSH config already includes fragments: {include_pattern}")
+        state.detail("SSH", f"Fragment include already present: {include_pattern}")
         return
 
     lines = config_file.read_text().splitlines()
@@ -177,7 +175,7 @@ def ensure_ssh_config_include() -> None:
 
     new_lines = [*lines[:insert_at], include_line, *lines[insert_at:]]
     config_file.write_text("\n".join(new_lines) + "\n")
-    log(f"Added SSH config fragment include: {include_pattern}")
+    state.detail("SSH", f"Added fragment include: {include_pattern}")
 
 
 def link_dotfiles() -> None:
@@ -185,11 +183,12 @@ def link_dotfiles() -> None:
         raise InstallerError("GNU Stow not installed; skipping symlink setup")
 
     flags = [
-        "-v",
         "--no-folding",
         f"--target={home_dir()}",
         f"--dir={state.DOTFILES_DIR}",
     ]
+    if state.CURRENT_OPTIONS.verbose:
+        flags.append("-v")
     restow = os.environ.get("DOTFILES_STOW_RESTOW", "false")
     adopt = os.environ.get("DOTFILES_STOW_ADOPT", "false")
     if restow == "true" or adopt == "true":
@@ -198,7 +197,7 @@ def link_dotfiles() -> None:
         flags.append("--adopt")
     flags.append(".")
 
-    log("Linking dotfiles with stow")
+    state.detail("Stow", "Linking dotfiles")
     result = run(["stow", *flags], check=False)
     if result.returncode != 0:
         raise InstallerError(
@@ -206,6 +205,7 @@ def link_dotfiles() -> None:
             "exist.\nSet DOTFILES_STOW_ADOPT=true to adopt existing files "
             "into this repo, then relaunch install."
         )
+    status("OK", "Stow", "Dotfiles linked")
 
 
 def sync_scheduled_codex_prompt_skill() -> None:
@@ -216,7 +216,7 @@ def sync_scheduled_codex_prompt_skill() -> None:
     linux = uname("-s") == "Linux"
 
     if target_parent == source.parent:
-        log_err(f"Unfold the Codex directory symlink before managing this skill: {target.parent}")
+        status("WARN", "Codex", f"Unfold the directory symlink before managing this skill: {target.parent}")
         return
 
     if (
@@ -225,7 +225,7 @@ def sync_scheduled_codex_prompt_skill() -> None:
     ):
         if not linux:
             target.unlink()
-            log(f"Removed Linux-only Codex skill link: {target}")
+            state.detail("Codex", f"Removed Linux-only skill link: {target}")
         return
 
     entrypoint = target / "SKILL.md"
@@ -239,10 +239,10 @@ def sync_scheduled_codex_prompt_skill() -> None:
 
     if linux:
         if target.exists() or target.is_symlink():
-            log_err(f"Existing Codex skill path left in place: {target}")
+            status("WARN", "Codex", f"Existing skill path left in place: {target}")
             return
         target.symlink_to(os.path.relpath(source, target_parent), target_is_directory=True)
-        log(f"Linked Linux-only Codex skill: {target}")
+        state.detail("Codex", f"Linked Linux-only skill: {target}")
 
 
 GITCONFIG_OS_FRAGMENTS = {
@@ -256,27 +256,27 @@ def sync_gitconfig_os() -> None:
     os_name = uname("-s")
     fragment = GITCONFIG_OS_FRAGMENTS.get(os_name)
     if fragment is None:
-        log(f"No OS-specific git config for {os_name or 'unknown OS'}; skipping {target}")
+        status("SKIP", "Git", f"No OS-specific config for {os_name or 'this platform'}")
         return
 
     source = state.DOTFILES_DIR / fragment
     if os_name == "Linux" and not command_exists("gh"):
-        log_err("gh is not installed; git HTTPS credentials will not work until it is")
+        status("WARN", "Git", "Install gh to enable HTTPS credentials")
 
     if target.is_symlink():
         current = resolve_symlink_target_lexically(target, os.readlink(target))
         if current == source:
             return
         if not path_is_inside(current, state.DOTFILES_DIR / "git"):
-            log_err(f"Existing git OS config link left in place: {target}")
+            status("WARN", "Git", f"Existing OS config link left in place: {target}")
             return
         target.unlink()
     elif target.exists():
-        log_err(f"Existing git OS config file left in place: {target}")
+        status("WARN", "Git", f"Existing OS config file left in place: {target}")
         return
 
     target.symlink_to(os.path.relpath(source, target.parent.resolve()))
-    log(f"Linked git OS config: {target} -> {fragment}")
+    state.detail("Git", f"Linked OS config: {target} -> {fragment}")
 
 
 def sync_zed_settings() -> None:
@@ -284,12 +284,13 @@ def sync_zed_settings() -> None:
     if not script_path.is_file():
         raise InstallerError(f"Zed settings helper is missing: {script_path}")
 
-    log("Generating live Zed settings")
+    status("RUN", "Zed", "Generating live settings")
     result = run([script_path, "push"], check=False)
     if result.returncode == 0:
+        status("OK", "Zed", "Settings synced")
         return
     if result.returncode == 2:
-        log("Skipping Zed settings update; live file is newer")
+        status("SKIP", "Zed", "Live settings are newer")
         return
     raise InstallerError("Zed settings sync failed")
 
@@ -297,15 +298,21 @@ def sync_zed_settings() -> None:
 def rebuild_bat_cache() -> None:
     bat_cmd = shutil.which("bat") or shutil.which("batcat")
     if bat_cmd is None:
-        log("bat is not installed; skipping bat cache rebuild")
+        state.detail("bat", "Cache rebuild skipped because bat is unavailable")
         return
 
     if not (home_dir() / ".config/bat/themes").is_dir():
-        log("No custom bat themes found; skipping bat cache rebuild")
+        state.detail("bat", "Cache rebuild skipped because no custom themes were found")
         return
 
-    log("Rebuilding bat syntax/theme cache")
-    run([bat_cmd, "cache", "--build"])
+    state.detail("bat", "Rebuilding syntax and theme cache")
+    result = run([bat_cmd, "cache", "--build"], check=False, capture=not state.CURRENT_OPTIONS.verbose)
+    if result.returncode and result.stdout:
+        print(result.stdout, end="", flush=True)
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr, flush=True)
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, result.args)
 
 
 def finish_stow_and_shell_setup(options: Options) -> None:
@@ -319,7 +326,8 @@ def finish_stow_and_shell_setup(options: Options) -> None:
     sync_gitconfig_os()
     ensure_ssh_config_include()
     rebuild_bat_cache()
+    status("OK", "Shell setup", "Configuration checks complete")
     if options.sync_zed_settings:
         sync_zed_settings()
     else:
-        log("Skipping Zed settings sync by default; pass --sync-zed-settings to enable it")
+        state.detail("Zed", "Pass --sync-zed-settings to enable settings sync")

@@ -25,7 +25,6 @@ from .core import (
     ensure_user_local_bin_on_path,
     home_dir,
     is_executable,
-    log,
     run,
     uname,
 )
@@ -41,6 +40,7 @@ from .downloads import (
     resolve_github_release_asset,
 )
 from .errors import InstallerError
+from .output import status
 from .package_managers import apt_package_available, is_raspbian_host, sudo_apt_get
 
 
@@ -72,24 +72,25 @@ def cargo_manages_worktrunk() -> bool:
 
 def install_worktrunk_linux_local() -> None:
     if cargo_manages_worktrunk():
-        log("Worktrunk is managed by Cargo; skipping pinned binary installation")
+        status("OK", "Worktrunk", "Managed by Cargo")
         return
 
     binary_path = home_dir() / ".local/bin/wt"
     if is_executable(binary_path) and not state.CURRENT_OPTIONS.upgrade:
-        log("Worktrunk already installed")
+        status("OK", "Worktrunk", "Already installed")
         return
 
     arch = uname("-m")
     arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(arch, arch)
     checksum = WORKTRUNK_LINUX_SHA256.get(arch)
     if checksum is None:
-        log(f"No pinned Worktrunk Linux binary for {arch or 'unknown'}; skipping installation")
+        status("SKIP", "Worktrunk", f"No pinned Linux binary for {arch or 'unknown architecture'}")
         return
 
     release = f"worktrunk-{arch}-unknown-linux-musl"
     asset = f"{release}.tar.xz"
     url = f"https://github.com/max-sixty/worktrunk/releases/download/v{WORKTRUNK_VERSION}/{asset}"
+    status("RUN", "Worktrunk", f"Installing pinned version {WORKTRUNK_VERSION}")
     with managed_temp_dir(WORKTRUNK_TEMP_MIN_FREE_BYTES, "Worktrunk archive download", "wt") as temp_dir:
         archive_path = temp_dir / asset
         curl_download(url, archive_path)
@@ -113,14 +114,15 @@ def install_worktrunk_linux_local() -> None:
             staged_binary.chmod(0o755)
             staged_binary.replace(binary_path)
 
-    log(f"Installed Worktrunk {WORKTRUNK_VERSION} in {binary_path}")
+    status("OK", "Worktrunk", f"Installed {WORKTRUNK_VERSION}")
+    state.detail("Worktrunk", f"Binary: {binary_path}")
 
 
 def install_kubectl_linux_local() -> None:
     binary_path = home_dir() / ".local/bin/kubectl"
     installed = is_executable(binary_path)
     if installed and not state.CURRENT_OPTIONS.upgrade:
-        log("kubectl already installed")
+        status("OK", "kubectl", "Already installed")
         return
 
     arch = uname("-m")
@@ -129,7 +131,7 @@ def install_kubectl_linux_local() -> None:
     elif arch in {"aarch64", "arm64"}:
         kubectl_arch = "arm64"
     else:
-        log(f"No official kubectl Linux binary is available for {arch or 'unknown'}; skipping kubectl installation")
+        status("SKIP", "kubectl", f"No official Linux binary for {arch or 'unknown architecture'}")
         return
 
     version = curl_text("https://dl.k8s.io/release/stable.txt").strip()
@@ -151,7 +153,7 @@ def install_kubie_linux_local() -> None:
     binary_path = home_dir() / ".local/bin/kubie"
     installed = is_executable(binary_path)
     if installed and not state.CURRENT_OPTIONS.upgrade:
-        log("kubie already installed")
+        status("OK", "kubie", "Already installed")
         return
 
     arch = uname("-m")
@@ -162,7 +164,7 @@ def install_kubie_linux_local() -> None:
     elif arch in {"armv6l", "armv7l", "armhf"}:
         asset_pattern = "kubie-linux-arm32"
     else:
-        log(f"No official kubie Linux binary is available for {arch or 'unknown'}; skipping kubie installation")
+        status("SKIP", "kubie", f"No official Linux binary for {arch or 'unknown architecture'}")
         return
 
     asset_url, _, asset_size_bytes = resolve_github_release_asset(
@@ -204,10 +206,7 @@ def install_bat_local() -> None:
     }
     asset_pattern = patterns.get((os_name, arch))
     if asset_pattern is None:
-        log(
-            "No official user-local bat release is available for "
-            f"{os_name or 'unknown'}/{arch or 'unknown'}; skipping bat installation"
-        )
+        status("SKIP", "bat", f"No official release for {os_name or 'unknown'}/{arch or 'unknown'}")
         return
 
     install_release_binary_local(
@@ -238,10 +237,7 @@ def install_git_delta_local() -> None:
     }
     asset_pattern = patterns.get((os_name, arch))
     if asset_pattern is None:
-        log(
-            "No official user-local git-delta release is available for "
-            f"{os_name or 'unknown'}/{arch or 'unknown'}; skipping git-delta installation"
-        )
+        status("SKIP", "git-delta", f"No official release for {os_name or 'unknown'}/{arch or 'unknown'}")
         return
 
     install_release_binary_local(
@@ -261,12 +257,13 @@ def install_git_delta_linux() -> None:
         capture=True,
     ).stdout
     if apt_status == "install ok installed" or command_exists("delta"):
-        log("git-delta already installed")
+        status("OK", "git-delta", "Already installed")
         return
 
     if apt_package_available("git-delta"):
-        log("Installing git-delta from apt repositories")
+        status("RUN", "git-delta", "Installing from apt")
         sudo_apt_get("install", "-y", "git-delta")
+        status("OK", "git-delta", "Installed")
         return
 
     arch = run(["dpkg", "--print-architecture"], check=False, capture=True).stdout.strip()
@@ -278,10 +275,11 @@ def install_git_delta_linux() -> None:
     }
     deb_arch = deb_arch_by_arch.get(arch)
     if deb_arch is None:
-        log(f"No git-delta .deb asset for architecture {arch or 'unknown'}; skipping git-delta installation")
+        status("SKIP", "git-delta", f"No upstream .deb for {arch or 'unknown architecture'}")
         return
 
     require_command("curl", "git-delta installer requires curl")
+    status("RUN", "git-delta", "Installing from the upstream .deb release")
     latest_url = curl_head_value(
         "https://github.com/dandavison/delta/releases/latest",
         "%{url_effective}",
@@ -303,7 +301,7 @@ def install_git_delta_linux() -> None:
         deb_path.chmod(0o644)
         sudo_apt_get("install", "-y", str(deb_path))
 
-    log("Installed git-delta from upstream .deb release")
+    status("OK", "git-delta", "Installed")
 
 
 def install_codex_cli_local() -> None:
@@ -312,23 +310,17 @@ def install_codex_cli_local() -> None:
     installed = is_executable(codex_bin)
 
     if installed and not state.CURRENT_OPTIONS.upgrade:
-        log("Codex CLI already installed")
+        status("OK", "Codex CLI", "Already installed")
         return
 
+    action = "Upgrading" if installed else "Installing"
+    status("RUN", "Codex CLI", f"{action} via the standalone installer")
     if command_exists("curl"):
-        if installed:
-            log("Upgrading Codex CLI via OpenAI standalone installer")
-        else:
-            log("Installing Codex CLI via OpenAI standalone installer")
         installer = run(
             ["curl", "-fsSL", "https://chatgpt.com/codex/install.sh"],
             capture=True,
         ).stdout
     elif command_exists("wget"):
-        if installed:
-            log("Upgrading Codex CLI via OpenAI standalone installer")
-        else:
-            log("Installing Codex CLI via OpenAI standalone installer")
         installer = run(
             ["wget", "-qO-", "https://chatgpt.com/codex/install.sh"],
             capture=True,
@@ -346,6 +338,7 @@ def install_codex_cli_local() -> None:
         },
     )
     ensure_user_local_bin_on_path()
+    status("OK", "Codex CLI", "Upgraded" if installed else "Installed")
 
 
 def install_helix_linux_via_snap() -> None:
@@ -355,7 +348,7 @@ def install_helix_linux_via_snap() -> None:
         installed = run(["snap", "list", "helix"], check=False, capture=True).returncode == 0
 
     if not command_exists("snap"):
-        log("Installing snapd from apt repositories for Helix armhf support")
+        status("RUN", "Helix", "Installing snapd from apt")
         sudo_apt_get("install", "-y", "snapd")
 
     if command_exists("systemctl"):
@@ -365,22 +358,21 @@ def install_helix_linux_via_snap() -> None:
         run(["sudo", "ln", "-s", "/var/lib/snapd/snap", "/snap"])
 
     if run(["snap", "list", "snapd"], check=False, capture=True).returncode != 0:
-        log("Installing snapd snap per Snapcraft Raspbian instructions")
+        status("RUN", "Helix", "Installing the snapd snap")
         run(["sudo", "snap", "install", "snapd"])
 
     if installed:
         if state.CURRENT_OPTIONS.upgrade:
-            log("Refreshing Helix from Snapcraft")
+            status("RUN", "Helix", "Refreshing from Snapcraft")
             run(["sudo", "snap", "refresh", "helix"])
-        else:
-            log("helix already installed")
     else:
-        log("Installing Helix from Snapcraft")
+        status("RUN", "Helix", "Installing from Snapcraft")
         run(["sudo", "snap", "install", "helix", "--classic"])
 
     helix_bin.parent.mkdir(parents=True, exist_ok=True)
     run(["ln", "-sfn", "/snap/bin/hx", helix_bin])
-    log(f"Linked Helix snap launcher into {helix_bin}")
+    status("OK", "Helix", "Snap launcher linked")
+    state.detail("Helix", f"Launcher: {helix_bin}")
 
 
 def resolve_helix_release_asset(asset_pattern: str) -> tuple[str, str, int | None]:
@@ -423,11 +415,13 @@ def install_helix_from_release_asset(asset_pattern: str, local_only: bool = Fals
         installed = True
 
     if installed and not state.CURRENT_OPTIONS.upgrade:
-        log("helix already installed")
+        status("OK", "Helix", "Already installed")
         return
 
     require_command("curl", "Helix installer requires curl")
     require_command("tar", "Helix installer requires tar")
+    action = "Upgrading" if installed else "Installing"
+    status("RUN", "Helix", f"{action} from the official release")
 
     asset_url, asset_name, asset_size_bytes = resolve_helix_release_asset(asset_pattern)
     if not asset_url:
@@ -468,10 +462,7 @@ def install_helix_from_release_asset(asset_pattern: str, local_only: bool = Fals
         shutil.rmtree(runtime_path, ignore_errors=True)
         shutil.copytree(extracted_dir / "runtime", runtime_path)
 
-    if installed:
-        log("Upgraded Helix from official release asset")
-    else:
-        log("Installed Helix from official release asset")
+    status("OK", "Helix", "Upgraded" if installed else "Installed")
 
 
 def install_helix_linux() -> None:
@@ -484,10 +475,10 @@ def install_helix_linux() -> None:
         if is_raspbian_host():
             install_helix_linux_via_snap()
         else:
-            log(f"No official Helix Linux release is available for {arch}; skipping Helix installation")
+            status("SKIP", "Helix", f"No official Linux release for {arch}")
         return
     else:
-        log(f"Unsupported Helix Linux architecture ({arch or 'unknown'}); skipping Helix installation")
+        status("SKIP", "Helix", f"Unsupported Linux architecture ({arch or 'unknown'})")
         return
 
     install_helix_from_release_asset(asset_pattern)
@@ -508,10 +499,7 @@ def install_helix_local() -> None:
     }
     asset_pattern = patterns.get((os_name, arch))
     if asset_pattern is None:
-        log(
-            "No official user-local Helix release is available for "
-            f"{os_name or 'unknown'}/{arch or 'unknown'}; skipping Helix installation"
-        )
+        status("SKIP", "Helix", f"No official release for {os_name or 'unknown'}/{arch or 'unknown'}")
         return
 
     install_helix_from_release_asset(asset_pattern, local_only=True)

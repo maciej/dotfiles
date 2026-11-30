@@ -19,13 +19,12 @@ from .core import (
     command_exists,
     ensure_user_local_bin_on_path,
     is_executable,
-    log,
-    log_err,
     resolve_uv_bin,
     run,
     uname,
 )
 from .errors import InstallerError
+from .output import status
 
 
 def ensure_macos_command_line_tools() -> None:
@@ -39,10 +38,10 @@ def ensure_macos_command_line_tools() -> None:
         )
 
     if run(["xcode-select", "-p"], check=False, capture=True).returncode == 0:
-        log("Xcode Command Line Tools already available")
+        state.detail("Xcode", "Command Line Tools already available")
         return
 
-    log("Xcode Command Line Tools are required before bootstrapping dotfiles")
+    status("RUN", "Xcode", "Opening the Command Line Tools installer")
     result = run(
         ["xcode-select", "--install"],
         check=False,
@@ -67,10 +66,8 @@ def ensure_macos_command_line_tools() -> None:
 
 
 def ensure_brew() -> None:
-    if command_exists("brew"):
-        log("Homebrew already installed")
-    else:
-        log("Installing Homebrew")
+    if not command_exists("brew"):
+        status("RUN", "Homebrew", "Installing Homebrew")
         run(
             [
                 "/bin/bash",
@@ -122,10 +119,11 @@ def package_list_installed(output: str, package: str) -> bool:
     )
 
 
-def install_brew_package_list(label: str, packages: Sequence[str]) -> None:
+def install_brew_package_list(label: str, packages: Sequence[str]) -> int:
     if not packages:
-        return
+        return 0
 
+    stage = "Homebrew k8s" if label == "k8s" else "Homebrew"
     installed = run(
         ["brew", "list", "--versions", *packages],
         check=False,
@@ -139,48 +137,40 @@ def install_brew_package_list(label: str, packages: Sequence[str]) -> None:
             check=False,
             capture=True,
         ).returncode == 0:
-            log(f"Already installed: {package}")
+            state.detail(stage, f"Already installed: {package}")
         else:
             missing.append(package)
 
-    if not missing:
-        if label:
-            log(f"All requested {label} brew packages are already installed")
-        else:
-            log("All requested brew packages are already installed")
-        return
-
-    if label:
-        log(f"Installing missing {label} brew packages: {' '.join(missing)}")
-    else:
-        log(f"Installing missing brew packages: {' '.join(missing)}")
-    run(["brew", "install", *missing])
+    if missing:
+        status("RUN", stage, f"Installing {', '.join(missing)}")
+        run(["brew", "install", *missing])
+    return len(missing)
 
 
-def install_brew_packages() -> None:
-    install_brew_package_list("", BREW_PACKAGES)
+def install_brew_packages() -> int:
+    return install_brew_package_list("", BREW_PACKAGES)
 
 
 def install_brew_k8s_packages() -> None:
-    install_brew_package_list("k8s", BREW_K8S_PACKAGES)
+    added = install_brew_package_list("k8s", BREW_K8S_PACKAGES)
+    result = "ready" if added else "already installed"
+    status("OK", "Homebrew k8s", f"{', '.join(BREW_K8S_PACKAGES)} {result}")
 
 
-def install_brew_casks() -> None:
+def install_brew_casks() -> int:
     installed = f"\n{run(['brew', 'list', '--cask'], check=False, capture=True).stdout}\n"
     missing: list[str] = []
 
     for cask in BREW_CASKS:
         if f"\n{cask}\n" in installed:
-            log(f"Already installed cask: {cask}")
+            state.detail("Homebrew casks", f"Already installed: {cask}")
         else:
             missing.append(cask)
 
-    if not missing:
-        log("All requested cask apps are already installed")
-        return
-
-    log(f"Installing missing brew casks: {' '.join(missing)}")
-    run(["brew", "install", "--cask", *missing])
+    if missing:
+        status("RUN", "Homebrew casks", f"Installing {', '.join(missing)}")
+        run(["brew", "install", "--cask", *missing])
+    return len(missing)
 
 
 def apt_package_installed(package: str) -> bool:
@@ -207,16 +197,15 @@ def install_apt_packages(
     missing: list[str] = []
     unavailable_required: list[str] = []
 
-    log("Updating apt package metadata")
+    status("RUN", "apt", "Refreshing package metadata")
     sudo_apt_get("update")
 
     for package in required_packages:
         if apt_package_installed(package):
-            log(f"Already installed: {package}")
+            state.detail("apt", f"Already installed: {package}")
         elif apt_package_available(package):
             missing.append(package)
         else:
-            log_err(f"Required apt package is unavailable in configured repositories: {package}")
             unavailable_required.append(package)
 
     if unavailable_required:
@@ -224,20 +213,25 @@ def install_apt_packages(
             f"Cannot continue without required apt packages: {' '.join(unavailable_required)}"
         )
 
+    unavailable_optional: list[str] = []
     for package in optional_packages:
         if apt_package_installed(package):
-            log(f"Already installed optional apt package: {package}")
+            state.detail("apt", f"Already installed: {package} (optional)")
         elif apt_package_available(package):
             missing.append(package)
         else:
-            log(f"Skipping unavailable optional apt package: {package}")
+            unavailable_optional.append(package)
 
-    if not missing:
-        log("All requested apt packages are already installed")
-        return
+    if unavailable_optional:
+        status("SKIP", "apt", f"Optional packages unavailable: {', '.join(unavailable_optional)}")
 
-    log(f"Installing missing apt packages: {' '.join(missing)}")
-    sudo_apt_get("install", "-y", *missing)
+    if missing:
+        status("RUN", "apt", f"Installing {', '.join(missing)}")
+        sudo_apt_get("install", "-y", *missing)
+    count = len(required_packages) + len(optional_packages) - len(unavailable_optional)
+    result = "ready" if missing else "already installed"
+    packages = "package" if count == 1 else "packages"
+    status("OK", "apt", f"{count} {packages} {result}")
 
 
 def is_debian_apt_host() -> bool:
@@ -266,22 +260,23 @@ def install_uv_tools() -> None:
     ensure_user_local_bin_on_path()
     uv_bin = resolve_uv_bin()
     if uv_bin is None:
-        log("uv is not installed; skipping uv tool installation")
+        status("SKIP", "uv tools", "uv unavailable")
         return
 
     tool_list = run([uv_bin, "tool", "list"], check=False, capture=True).stdout
-    any_installed = False
+    changed = False
     for tool in UV_TOOL_PACKAGES:
         if re.search(rf"^{re.escape(tool)} v", tool_list, flags=re.MULTILINE):
-            any_installed = True
             if state.CURRENT_OPTIONS.upgrade:
-                log(f"Upgrading uv tool: {tool}")
+                status("RUN", "uv tools", f"Upgrading {tool}")
                 run([uv_bin, "tool", "upgrade", tool])
+                changed = True
             else:
-                log(f"Already installed uv tool: {tool}")
+                state.detail("uv tools", f"Already installed: {tool}")
         else:
-            log(f"Installing uv tool: {tool}")
+            status("RUN", "uv tools", f"Installing {tool}")
             run([uv_bin, "tool", "install", f"{tool}@latest"])
+            changed = True
 
-    if not any_installed and not state.CURRENT_OPTIONS.upgrade:
-        log("Installed requested uv tools")
+    result = "ready" if changed else "already installed"
+    status("OK", "uv tools", f"{' and '.join(UV_TOOL_PACKAGES)} {result}")

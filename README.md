@@ -15,6 +15,10 @@ curl -fsSL https://raw.githubusercontent.com/maciej/dotfiles/main/install.sh | b
 
 By default, the remote bootstrap installs into `~/.dotfiles`. Override with `DOTFILES_DIR` if you prefer a different destination.
 
+The installer groups routine checks and shows ANSI status colors in terminals.
+Set `NO_COLOR=1` for plain output, or pass `--verbose` to see individual package
+checks, filesystem changes, and Stow link details.
+
 ### Local mode
 
 To link dotfiles and install only user-local tools without package manager or

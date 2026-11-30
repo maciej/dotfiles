@@ -3,17 +3,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
-
-
-def log(message: str) -> None:
-    print(f"[dotfiles] {message}")
-
-
-def log_err(message: str) -> None:
-    print(f"[dotfiles] {message}", file=sys.stderr)
 
 
 def home_dir() -> Path:

@@ -5,13 +5,14 @@ import shutil
 from pathlib import Path
 
 from . import state
-from .core import home_dir, is_executable, log, run, uname
+from .core import home_dir, is_executable, run, uname
+from .output import status
 
 
 def remove_legacy_ghostty_config_macos() -> None:
     ghostty_dir = home_dir() / "Library/Application Support/com.mitchellh.ghostty"
     if not ghostty_dir.is_dir():
-        log("No legacy Ghostty config directory found")
+        state.detail("Ghostty", "No legacy config directory found")
         return
 
     legacy_files = [ghostty_dir / "config", *ghostty_dir.glob("config.*.bak")]
@@ -20,17 +21,17 @@ def remove_legacy_ghostty_config_macos() -> None:
         if file_path.exists():
             file_path.unlink()
             removed = True
-            log(f"Removed legacy Ghostty config: {file_path}")
+            state.detail("Ghostty", f"Removed legacy config: {file_path}")
 
     if not removed:
-        log("No legacy Ghostty config files found")
+        state.detail("Ghostty", "No legacy config files found")
         return
 
     if not any(ghostty_dir.iterdir()):
         ghostty_dir.rmdir()
-        log("Removed empty legacy Ghostty config directory")
+        state.detail("Ghostty", "Removed empty legacy config directory")
     else:
-        log("Legacy Ghostty config directory still has other contents; leaving it in place")
+        state.detail("Ghostty", "Kept legacy config directory with other contents")
 
 
 def resolve_infocmp_bin() -> str | None:
@@ -126,12 +127,12 @@ def ghostty_terminfo_installed_in_dir(target_dir: Path) -> bool:
 def install_ghostty_terminfo() -> None:
     tic_bin = resolve_tic_bin()
     if tic_bin is None:
-        log("tic is not installed; skipping Ghostty terminfo setup")
+        status("SKIP", "Ghostty terminfo", "tic unavailable")
         return
 
     target_dir = home_dir() / ".terminfo"
     if ghostty_terminfo_installed_in_dir(target_dir):
-        log(f"Ghostty terminfo already installed in {target_dir}")
+        status("OK", "Ghostty terminfo", "Already installed")
         return
 
     infocmp_bin = resolve_infocmp_bin()
@@ -142,7 +143,7 @@ def install_ghostty_terminfo() -> None:
             capture=True,
         ).returncode == 0
         if installed:
-            log(f"Ghostty terminfo already installed in {target_dir}")
+            status("OK", "Ghostty terminfo", "Already installed")
             return
 
     source_file = find_ghostty_terminfo_file()
@@ -156,16 +157,16 @@ def install_ghostty_terminfo() -> None:
             if active.returncode == 0:
                 target_dir.mkdir(parents=True, exist_ok=True)
                 compile_ghostty_terminfo_from_infocmp(infocmp_bin, tic_bin, target_dir)
-                log("Installed Ghostty terminfo from the active terminfo database")
+                status("OK", "Ghostty terminfo", "Installed from the active terminfo database")
                 return
 
-        log("Could not find a Ghostty terminfo source locally; skipping Ghostty terminfo setup")
+        status("SKIP", "Ghostty terminfo", "Local terminfo source unavailable")
         return
 
     target_dir.mkdir(parents=True, exist_ok=True)
     if source_file.name == "xterm-ghostty":
         if infocmp_bin is None:
-            log("infocmp is not installed; skipping Ghostty terminfo setup")
+            status("SKIP", "Ghostty terminfo", "infocmp unavailable")
             return
         source_dir = source_file.parent.parent
         compile_ghostty_terminfo_from_infocmp(
@@ -177,4 +178,5 @@ def install_ghostty_terminfo() -> None:
     else:
         run([tic_bin, "-x", "-o", target_dir, source_file])
 
-    log(f"Installed Ghostty terminfo from {source_file}")
+    status("OK", "Ghostty terminfo", "Installed")
+    state.detail("Ghostty terminfo", f"Source: {source_file}")

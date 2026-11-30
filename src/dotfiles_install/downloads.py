@@ -15,11 +15,10 @@ from .core import (
     ensure_user_local_bin_on_path,
     home_dir,
     is_executable,
-    log,
-    log_err,
     run,
 )
 from .errors import InstallerError
+from .output import status
 
 
 def describe_bytes_in_mib(bytes_count: int) -> str:
@@ -57,7 +56,8 @@ def resolve_temp_root(required_bytes: int, purpose: str) -> Path:
             f"requires at least {describe_bytes_in_mib(required_bytes)}"
         )
 
-    log_err(
+    status(
+        "WARN", "Downloads",
         f"Using fallback temporary directory root {fallback_root} because "
         f"/tmp has insufficient free space for {purpose}"
     )
@@ -136,11 +136,13 @@ def install_release_binary_local(
     installed = is_executable(binary_path)
 
     if installed and not upgrade:
-        log(f"{tool_name} already installed")
+        status("OK", tool_name, "Already installed")
         return
 
     require_command("curl", f"{tool_name} installer requires curl")
     require_command("tar", f"{tool_name} installer requires tar")
+    action = "Upgrading" if installed else "Installing"
+    status("RUN", tool_name, f"{action} from the official release")
 
     asset_url, asset_name, asset_size_bytes = resolve_github_release_asset(
         repo,
@@ -177,10 +179,7 @@ def install_release_binary_local(
         shutil.copy2(extracted_binary, binary_path)
         binary_path.chmod(0o755)
 
-    if installed:
-        log(f"Upgraded {tool_name} from official release asset")
-    else:
-        log(f"Installed {tool_name} from official release asset")
+    status("OK", tool_name, "Upgraded" if installed else "Installed")
 
 
 def install_plain_binary_local(
@@ -195,6 +194,8 @@ def install_plain_binary_local(
     ensure_user_local_bin_on_path()
     binary_path = home_dir() / ".local/bin" / binary_name
     require_command("curl", f"{tool_name} installer requires curl")
+    action = "Upgrading" if installed else "Installing"
+    status("RUN", tool_name, f"{action} from the official release")
 
     size = download_size_bytes or download_size_for_url(download_url)
     required_bytes = max(size or 0, min_free_bytes)
@@ -219,7 +220,4 @@ def install_plain_binary_local(
         shutil.copy2(downloaded_binary, binary_path)
         binary_path.chmod(0o755)
 
-    if installed:
-        log(f"Upgraded {tool_name} from official binary release")
-    else:
-        log(f"Installed {tool_name} from official binary release")
+    status("OK", tool_name, "Upgraded" if installed else "Installed")

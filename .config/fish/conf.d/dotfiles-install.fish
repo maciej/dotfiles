@@ -14,4 +14,5 @@ complete -c install.sh -n __fish_is_dotfiles_installer -l show-mode -d 'Print th
 complete -c install.sh -n __fish_is_dotfiles_installer -l with -r -a k8s -d 'Include an optional tool group'
 complete -c install.sh -n __fish_is_dotfiles_installer -l upgrade -d 'Upgrade managed Helix and Codex CLI installations'
 complete -c install.sh -n __fish_is_dotfiles_installer -l sync-zed-settings -d 'Regenerate Zed settings after linking dotfiles'
+complete -c install.sh -n __fish_is_dotfiles_installer -l verbose -d 'Show individual package checks and filesystem changes'
 complete -c install.sh -n __fish_is_dotfiles_installer -l help -d 'Show help and exit'

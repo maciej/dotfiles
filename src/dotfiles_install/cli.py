@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+import sys
 from collections.abc import Sequence
 
 from . import state
-from .core import ensure_user_local_bin_on_path, log, log_err, uname
+from .config import BREW_CASKS, BREW_PACKAGES
+from .core import ensure_user_local_bin_on_path, uname
 from .errors import InstallerError, InstallerUsageError
 from .options import (
     Options,
@@ -15,6 +17,7 @@ from .options import (
     update_local_install_default_marker,
     validate_install_mode_options,
 )
+from .output import finish, heading, status
 from .package_managers import (
     ensure_brew,
     ensure_macos_command_line_tools,
@@ -59,7 +62,7 @@ def install_k8s_tools() -> None:
         install_kubectl_linux_local()
         install_kubie_linux_local()
     else:
-        log(f"Unsupported host for optional k8s tool group ({os_name or 'unknown'}); skipping k8s tools")
+        status("SKIP", "k8s tools", f"Unsupported platform ({os_name or 'unknown'})")
 
 
 def install_optional_tool_groups(options: Options) -> None:
@@ -81,9 +84,11 @@ def main_install(options: Options) -> None:
     if os_name == "Darwin":
         ensure_macos_command_line_tools()
         ensure_brew()
-        install_brew_packages()
+        formulae_added = install_brew_packages()
         install_optional_tool_groups(options)
-        install_brew_casks()
+        casks_added = install_brew_casks()
+        result = "ready" if formulae_added or casks_added else "already installed"
+        status("OK", "Homebrew", f"{len(BREW_PACKAGES)} formulae and {len(BREW_CASKS)} casks {result}")
         remove_legacy_ghostty_config_macos()
     elif is_debian_apt_host():
         install_apt_packages()
@@ -91,7 +96,7 @@ def main_install(options: Options) -> None:
         install_helix_linux()
         install_optional_tool_groups(options)
     else:
-        log(f"Unsupported package manager on host ({os_name or 'unknown'}); skipping package installation")
+        status("SKIP", "System packages", f"No supported package manager on {os_name or 'this platform'}")
         install_optional_tool_groups(options)
 
     if os_name == "Linux":
@@ -111,22 +116,24 @@ def run_cli(argv: Sequence[str]) -> int:
         if options.show_mode:
             print(mode)
             return 0
-        log(f"Install mode: {mode}")
+        os_name = uname("-s")
+        heading(mode, "macOS" if os_name == "Darwin" else os_name or "Unknown OS", options.with_groups)
         update_local_install_default_marker(options)
         main_install(options)
+        finish(mode)
         return 0
     except SystemExit as exc:
         return int(exc.code or 0)
     except InstallerUsageError as exc:
-        log_err(str(exc))
+        status("FAIL", "Arguments", str(exc))
         print_help()
         return 1
     except InstallerError as exc:
-        log_err(str(exc))
+        status("FAIL", "Install", str(exc))
         return 1
     except subprocess.CalledProcessError as exc:
         command = " ".join(shlex.quote(str(part)) for part in exc.cmd)
-        log_err(f"Command failed ({exc.returncode}): {command}")
+        status("FAIL", "Install", f"Command exited with status {exc.returncode}: {command}")
         if exc.stderr:
-            log_err(exc.stderr.strip())
+            print(exc.stderr.rstrip(), file=sys.stderr, flush=True)
         return exc.returncode or 1

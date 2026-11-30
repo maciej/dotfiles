@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import HELP_TEXT, KNOWN_WITH_GROUPS
-from .core import home_dir, log
+from .core import home_dir
 from .errors import InstallerError, InstallerUsageError
+from .output import status
 
 
 @dataclass
@@ -18,6 +19,7 @@ class Options:
     upgrade: bool = False
     sync_zed_settings: bool = False
     with_groups: list[str] = field(default_factory=list)
+    verbose: bool = False
 
 
 def print_help() -> None:
@@ -65,6 +67,8 @@ def parse_args(argv: Sequence[str]) -> Options:
             options.upgrade = True
         elif arg == "--sync-zed-settings":
             options.sync_zed_settings = True
+        elif arg == "--verbose":
+            options.verbose = True
         elif arg == "--help":
             print_help()
             raise SystemExit(0)
@@ -101,7 +105,7 @@ def clear_local_install_default() -> None:
         )
 
     marker.unlink()
-    log(f"Cleared local install default marker: {marker}")
+    status("OK", "Install mode", "Cleared saved local default")
 
 
 def remember_local_install_default() -> None:
@@ -109,7 +113,7 @@ def remember_local_install_default() -> None:
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text("local\n")
     marker.chmod(0o644)
-    log(f"Remembered local install default in {marker}")
+    status("OK", "Install mode", "Saved local mode for future installs")
 
 
 def apply_local_install_default(options: Options) -> None:
@@ -119,14 +123,8 @@ def apply_local_install_default(options: Options) -> None:
         options.local_install = True
     elif options.local_install_choice == "system":
         options.local_install = False
-    elif marker.is_file():
-        if options.with_groups:
-            if not options.show_mode:
-                log(f"Ignoring local install default for this optional tool group install: {marker}")
-        else:
-            options.local_install = True
-            if not options.show_mode:
-                log(f"Defaulting to --local because {marker} exists")
+    elif marker.is_file() and not options.with_groups:
+        options.local_install = True
 
 
 def update_local_install_default_marker(options: Options) -> None:

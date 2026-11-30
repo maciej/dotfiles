@@ -105,7 +105,7 @@ def test_precreate_keeps_existing_directory_contents(temp_home: Path, monkeypatc
     assert local_file.read_text() == "{}"
 
 
-def test_warns_loudly_when_precreated_directory_is_symlink(
+def test_warns_when_precreated_directory_is_symlink(
     temp_home: Path, monkeypatch, capsys
 ) -> None:
     physical_home = temp_home.resolve()
@@ -121,7 +121,7 @@ def test_warns_loudly_when_precreated_directory_is_symlink(
     assert link.is_symlink()
     assert os.readlink(link) == "../.dotfiles/.config/opencode"
     err = capsys.readouterr().err
-    assert "WARNING" in err
+    assert "WARN  Stow" in err
     assert str(link) in err
     assert "../.dotfiles/.config/opencode" in err
 
@@ -235,5 +235,5 @@ def test_sync_gitconfig_os_warns_without_gh(temp_home, monkeypatch, capsys):
 
     shell_setup.sync_gitconfig_os()
 
-    assert "gh is not installed" in capsys.readouterr().err
+    assert "Install gh to enable HTTPS credentials" in capsys.readouterr().err
     assert (temp_home / ".gitconfig-os").is_symlink()

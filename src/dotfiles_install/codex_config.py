@@ -6,7 +6,7 @@ from collections.abc import MutableMapping
 from tempfile import NamedTemporaryFile
 
 from . import state
-from .core import home_dir, log
+from .core import home_dir
 from .errors import InstallerError
 
 CODEX_REASONING_KEYBINDINGS = {
@@ -74,7 +74,7 @@ def sync_codex_keybindings() -> None:
 
         os.replace(temporary_path, target)
         temporary_path = None
-        log(f"Updated Codex reasoning effort keybindings in {config}")
+        state.detail("Codex", f"Updated reasoning effort keybindings in {config}")
     except (ParseError, UnicodeDecodeError) as exc:
         raise InstallerError(f"Invalid TOML in Codex config: {config}") from exc
     except OSError as exc:
