@@ -10,8 +10,24 @@ import pytest
 from helpers import assert_executable, assert_file_equals, make_executable
 
 import dotfiles_install as installer
-from dotfiles_install import cli, state, tools
+from dotfiles_install import cli, downloads, state, tools
 from dotfiles_install.errors import InstallerError
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_downloads_use_disk_backed_temp_when_default_is_too_small(
+    temp_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    verbose: bool,
+) -> None:
+    fallback = temp_home / ".cache/tmp"
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setattr(downloads, "available_bytes_for_path", lambda path: 100 if path == fallback else 0)
+    state.CURRENT_OPTIONS.verbose = verbose
+
+    assert downloads.resolve_temp_root(50, "Helix archive download") == fallback
+    result = capsys.readouterr()
+    assert result.err == ""
+    assert ("Using fallback temporary directory" in result.out) == verbose
 
 
 def test_codex_local_installer_uses_home_scoped_env(
@@ -123,7 +139,7 @@ def test_linux_install_modes_include_worktrunk(
         "ensure_user_local_bin_on_path", "install_apt_packages", "install_bat_local",
         "install_git_delta_local", "install_git_delta_linux",
         "install_helix_local", "install_helix_linux", "install_codex_cli_local", "install_uv_tools",
-        "install_ghostty_terminfo", "finish_stow_and_shell_setup",
+        "install_lazygit_linux", "install_ghostty_terminfo", "finish_stow_and_shell_setup",
     ):
         monkeypatch.setattr(cli, name, Mock())
     worktrunk = Mock()

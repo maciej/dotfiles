@@ -3,11 +3,10 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-
-import tomllib
 
 from . import state
 from .config import (
@@ -16,6 +15,9 @@ from .config import (
     HELIX_TEMP_MIN_FREE_BYTES,
     KUBECTL_TEMP_MIN_FREE_BYTES,
     KUBIE_TEMP_MIN_FREE_BYTES,
+    LAZYGIT_LINUX_SHA256,
+    LAZYGIT_TEMP_MIN_FREE_BYTES,
+    LAZYGIT_VERSION,
     WORKTRUNK_LINUX_SHA256,
     WORKTRUNK_TEMP_MIN_FREE_BYTES,
     WORKTRUNK_VERSION,
@@ -41,10 +43,17 @@ from .downloads import (
 )
 from .errors import InstallerError
 from .output import status
-from .package_managers import apt_package_available, is_raspbian_host, sudo_apt_get
+from .package_managers import (
+    apt_package_available,
+    apt_package_installed,
+    is_raspbian_host,
+    sudo_apt_get,
+)
 
 
 def cargo_manages_worktrunk() -> bool:
+    import tomllib
+
     roots = {home_dir() / ".cargo"}
     for name in ("CARGO_HOME", "CARGO_INSTALL_ROOT"):
         if value := os.environ.get(name):
@@ -94,28 +103,72 @@ def install_worktrunk_linux_local() -> None:
     with managed_temp_dir(WORKTRUNK_TEMP_MIN_FREE_BYTES, "Worktrunk archive download", "wt") as temp_dir:
         archive_path = temp_dir / asset
         curl_download(url, archive_path)
-        with archive_path.open("rb") as archive_file:
-            digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
-        if digest != checksum:
-            raise InstallerError(f"Worktrunk checksum verification failed for {asset}")
-
-        binary_path.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(prefix=".wt.", dir=binary_path.parent) as staging:
-            staged_binary = Path(staging) / "wt"
-            try:
-                with tarfile.open(archive_path, "r:xz") as archive:
-                    member = archive.getmember(f"{release}/wt")
-                    if not member.isfile() or not member.mode & 0o111:
-                        raise InstallerError(f"Worktrunk archive did not contain an executable wt: {asset}")
-                    with archive.extractfile(member) as source, staged_binary.open("wb") as destination:
-                        shutil.copyfileobj(source, destination)
-            except (KeyError, tarfile.TarError) as exc:
-                raise InstallerError(f"Could not extract wt from Worktrunk archive: {asset}") from exc
-            staged_binary.chmod(0o755)
-            staged_binary.replace(binary_path)
+        install_verified_archive_binary(archive_path, f"{release}/wt", binary_path, checksum)
 
     status("OK", "Worktrunk", f"Installed {WORKTRUNK_VERSION}")
     state.detail("Worktrunk", f"Binary: {binary_path}")
+
+
+def install_verified_archive_binary(
+    archive_path: Path, member_name: str, binary_path: Path, checksum: str,
+) -> None:
+    with archive_path.open("rb") as archive_file:
+        digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
+    if digest != checksum:
+        raise InstallerError(f"{binary_path.name} checksum verification failed for {archive_path.name}")
+
+    binary_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{binary_path.name}.", dir=binary_path.parent) as staging:
+        staged_binary = Path(staging) / binary_path.name
+        try:
+            with tarfile.open(archive_path, "r:*") as archive:
+                member = archive.getmember(member_name)
+                if not member.isfile() or not member.mode & 0o111:
+                    raise InstallerError(f"Archive contains no executable {member_name}: {archive_path.name}")
+                with archive.extractfile(member) as source, staged_binary.open("wb") as destination:
+                    shutil.copyfileobj(source, destination)
+        except (KeyError, tarfile.TarError) as exc:
+            raise InstallerError(f"Could not extract {member_name} from {archive_path.name}") from exc
+        staged_binary.chmod(0o755)
+        staged_binary.replace(binary_path)
+
+
+def install_lazygit_linux() -> None:
+    if command_exists("lazygit") or apt_package_installed("lazygit"):
+        state.detail("LazyGit", "Already installed")
+        return
+    if apt_package_available("lazygit"):
+        status("RUN", "LazyGit", "Installing via apt")
+        sudo_apt_get("install", "-y", "lazygit")
+        return
+
+    machine = uname("-m")
+    arch = {
+        "aarch64": "arm64",
+        "amd64": "x86_64",
+        "armv6l": "armv6",
+        "armv7l": "armv6",
+        "armhf": "armv6",
+    }.get(machine, machine)
+    checksum = LAZYGIT_LINUX_SHA256.get(arch)
+    if checksum is None:
+        status("SKIP", "LazyGit", f"No apt package or pinned binary for {machine or 'unknown architecture'}")
+        return
+
+    asset = f"lazygit_{LAZYGIT_VERSION}_linux_{arch}.tar.gz"
+    url = f"https://github.com/jesseduffield/lazygit/releases/download/v{LAZYGIT_VERSION}/{asset}"
+    status("RUN", "LazyGit", f"Installing pinned version {LAZYGIT_VERSION}")
+    try:
+        with managed_temp_dir(LAZYGIT_TEMP_MIN_FREE_BYTES, "LazyGit archive download", "lazygit") as temp_dir:
+            archive_path = temp_dir / asset
+            curl_download(url, archive_path)
+            install_verified_archive_binary(
+                archive_path, "lazygit", home_dir() / ".local/bin/lazygit", checksum,
+            )
+    except (InstallerError, OSError, subprocess.CalledProcessError) as exc:
+        status("WARN", "LazyGit", f"Could not install optional release: {exc}")
+        return
+    status("OK", "LazyGit", f"Installed {LAZYGIT_VERSION}")
 
 
 def install_kubectl_linux_local() -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -105,25 +106,64 @@ def test_precreate_keeps_existing_directory_contents(temp_home: Path, monkeypatc
     assert local_file.read_text() == "{}"
 
 
-def test_warns_when_precreated_directory_is_symlink(
-    temp_home: Path, monkeypatch, capsys
+@pytest.mark.parametrize("relative", [".codex", ".config/opencode", ".config/zed"])
+def test_unfolds_repo_only_stow_directory(temp_home: Path, monkeypatch, relative: str) -> None:
+    physical_home = temp_home.resolve()
+    state.DOTFILES_DIR = physical_home / ".dotfiles"
+    monkeypatch.setattr(shell_setup, "PRECREATED_STOW_DIRECTORIES", [relative])
+    repo_dir = state.DOTFILES_DIR / relative
+    repo_dir.mkdir(parents=True)
+    name = "settings.json" if relative == ".config/zed" else "example.txt"
+    example = repo_dir / name
+    example.write_text("shared")
+    subprocess.run(["git", "init", "-q", str(state.DOTFILES_DIR)], check=True)
+    subprocess.run(["git", "-C", str(state.DOTFILES_DIR), "add", "--", relative], check=True)
+    link = physical_home / relative
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(os.path.relpath(repo_dir, link.parent))
+
+    shell_setup.ensure_precreated_stow_directories()
+    shell_setup.ensure_precreated_stow_directories()
+
+    assert link.is_dir()
+    assert not link.is_symlink()
+    assert example.read_text() == "shared"
+    if relative == ".config/zed":
+        live = link / name
+        assert live.read_text() == "shared"
+        assert not live.is_symlink()
+    else:
+        assert not (link / name).exists()
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_preserves_other_stow_directory_symlinks(
+    temp_home: Path, monkeypatch, capsys, external: bool,
 ) -> None:
     physical_home = temp_home.resolve()
     monkeypatch.setattr(shell_setup, "PRECREATED_STOW_DIRECTORIES", [".config/opencode"])
-    repo_dir = physical_home / ".dotfiles/.config/opencode"
+    state.DOTFILES_DIR = physical_home / ".dotfiles"
+    repo_dir = physical_home / "external" if external else state.DOTFILES_DIR / ".config/opencode"
     repo_dir.mkdir(parents=True)
+    local_file = repo_dir / "local-settings.json"
+    local_file.write_text("local")
+    if not external:
+        subprocess.run(["git", "init", "-q", str(state.DOTFILES_DIR)], check=True)
+        (state.DOTFILES_DIR / ".git/info/exclude").write_text("local-settings.json\n")
     link = physical_home / ".config/opencode"
     link.parent.mkdir(parents=True)
-    link.symlink_to("../.dotfiles/.config/opencode")
+    target = os.path.relpath(repo_dir, link.parent)
+    link.symlink_to(target)
 
     shell_setup.ensure_precreated_stow_directories()
 
     assert link.is_symlink()
-    assert os.readlink(link) == "../.dotfiles/.config/opencode"
+    assert os.readlink(link) == target
+    assert local_file.read_text() == "local"
     err = capsys.readouterr().err
     assert "WARN  Stow" in err
     assert str(link) in err
-    assert "../.dotfiles/.config/opencode" in err
+    assert target in err
 
 
 @pytest.mark.parametrize("os_name", ["Linux", "Darwin"])

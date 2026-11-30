@@ -8,7 +8,6 @@ from pathlib import Path
 
 from . import state
 from .config import (
-    APT_OPTIONAL_PACKAGES,
     APT_PACKAGES,
     BREW_CASKS,
     BREW_K8S_PACKAGES,
@@ -192,7 +191,7 @@ def sudo_apt_get(*args: str) -> None:
 
 def install_apt_packages(
     required_packages: Sequence[str] = APT_PACKAGES,
-    optional_packages: Sequence[str] = APT_OPTIONAL_PACKAGES,
+    optional_packages: Sequence[str] = (),
 ) -> None:
     missing: list[str] = []
     unavailable_required: list[str] = []

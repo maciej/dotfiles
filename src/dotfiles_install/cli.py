@@ -39,6 +39,7 @@ from .tools import (
     install_helix_local,
     install_kubectl_linux_local,
     install_kubie_linux_local,
+    install_lazygit_linux,
     install_worktrunk_linux_local,
 )
 
@@ -92,6 +93,7 @@ def main_install(options: Options) -> None:
         remove_legacy_ghostty_config_macos()
     elif is_debian_apt_host():
         install_apt_packages()
+        install_lazygit_linux()
         install_git_delta_linux()
         install_helix_linux()
         install_optional_tool_groups(options)

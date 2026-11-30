@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import state
 from .config import MIB
 from .core import (
     ensure_user_local_bin_on_path,
@@ -56,8 +57,8 @@ def resolve_temp_root(required_bytes: int, purpose: str) -> Path:
             f"requires at least {describe_bytes_in_mib(required_bytes)}"
         )
 
-    status(
-        "WARN", "Downloads",
+    state.detail(
+        "Downloads",
         f"Using fallback temporary directory root {fallback_root} because "
         f"/tmp has insufficient free space for {purpose}"
     )

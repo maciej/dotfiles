@@ -57,26 +57,43 @@ sys.exit(7)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
 
     master, terminal = pty.openpty()
+    paste = b"\x1b[200~" + DRAFT.encode() + b"\x1b[201~"
     try:
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 27, 92, 0, 0))
         original_mode = termios.tcgetattr(terminal)
-        result = subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, str(SCRIPT), DRAFT],
-            check=False,
             stdin=terminal,
             stdout=terminal,
             stderr=subprocess.PIPE,
-            timeout=5,
         )
-        assert termios.tcgetattr(terminal) == original_mode
-        output = os.read(master, 4096)
+        try:
+            # The terminal must consume the output before TCSADRAIN can finish.
+            deadline = time.monotonic() + 5
+            output = bytearray()
+            while paste not in output:
+                readable, _, _ = select.select([master], [], [], max(0, deadline - time.monotonic()))
+                assert readable, output
+                chunk = os.read(master, 4096)
+                assert chunk, output
+                output.extend(chunk)
+            _, stderr = process.communicate(timeout=max(0, deadline - time.monotonic()))
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+        restored_mode = termios.tcgetattr(terminal)
+        # macOS sets PENDIN when entering canonical mode again.
+        pending_input = getattr(termios, "PENDIN", 0)
+        restored_mode[3] &= ~pending_input
+        original_mode[3] &= ~pending_input
+        assert restored_mode == original_mode
     finally:
         os.close(terminal)
         os.close(master)
 
-    assert result.returncode == 7, (output, result.stderr)
-    assert b"\x1b[200~" + DRAFT.encode() + b"\x1b[201~" in output
-    assert result.stderr == b""
+    assert process.returncode == 7, (output, stderr)
+    assert stderr == b""
 
 
 def test_ctrl_z_returns_to_zsh_and_fg_resumes_codex(

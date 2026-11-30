@@ -92,3 +92,18 @@ def test_show_mode_rejects_invalid_options(temp_home: Path) -> None:
     assert result.returncode == 1
     assert "cannot be combined with --local" in result.stderr
     assert not (temp_home / ".config").exists()
+
+
+def test_show_mode_does_not_import_tomllib(temp_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (temp_home / "tomllib.py").write_text("raise ImportError('tomllib requires Python 3.11')\n")
+    monkeypatch.setenv("PYTHONPATH", str(temp_home))
+
+    result = subprocess.run(
+        ["bash", str(ROOT_DIR / "install.sh"), "--show-mode"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "system\n"

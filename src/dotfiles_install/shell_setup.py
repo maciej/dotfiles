@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import state
 from .codex_config import sync_codex_keybindings
@@ -109,10 +110,46 @@ def warn_precreated_stow_directory_is_symlink(directory: Path) -> None:
     )
 
 
+def unfold_stow_directory(directory: Path, relative: str) -> bool:
+    checkout = state.DOTFILES_DIR.resolve()
+    source = checkout / relative
+    if directory.parent.resolve().is_relative_to(checkout) or directory.resolve() != source:
+        return False
+
+    local_entries = run(
+        ["git", "-C", checkout, "ls-files", "--others", "--directory", "--", relative],
+        capture=True,
+    ).stdout
+    if local_entries:
+        return False
+
+    target = os.readlink(directory)
+    with TemporaryDirectory(prefix=f".{directory.name}.unfold-", dir=directory.parent) as temp:
+        replacement = Path(temp) / directory.name
+        replacement.mkdir(mode=0o700)
+        if relative == ".config/zed":
+            settings = source / "settings.json"
+            if settings.is_file():
+                shutil.copyfile(settings, replacement / settings.name)
+
+        directory.unlink()
+        try:
+            replacement.rename(directory)
+        except OSError:
+            if not directory.exists() and not directory.is_symlink():
+                directory.symlink_to(target, target_is_directory=True)
+            raise
+
+    status("OK", "Stow", f"Replaced old directory symlink at {directory}")
+    return True
+
+
 def ensure_precreated_stow_directories() -> None:
-    for directory in home_relative_paths(PRECREATED_STOW_DIRECTORIES):
+    for relative in PRECREATED_STOW_DIRECTORIES:
+        directory = home_dir() / relative
         if directory.is_symlink():
-            warn_precreated_stow_directory_is_symlink(directory)
+            if not unfold_stow_directory(directory, relative):
+                warn_precreated_stow_directory_is_symlink(directory)
             continue
         directory.mkdir(parents=True, exist_ok=True)
         state.detail("Stow", f"Directory ready: {directory}")
@@ -318,9 +355,9 @@ def rebuild_bat_cache() -> None:
 
 def finish_stow_and_shell_setup(options: Options) -> None:
     validate_legacy_stow_targets()
+    ensure_precreated_stow_directories()
     sync_opencode_config()
     remove_legacy_stow_targets()
-    ensure_precreated_stow_directories()
     ensure_ssh_config_fragment_directory()
     link_dotfiles()
     sync_scheduled_codex_prompt_skill()
