@@ -190,3 +190,7 @@ end
 if command -q summarize; and not set -q SUMMARIZE_OPENAI_API_KEY_FILE
     set -gx SUMMARIZE_OPENAI_API_KEY_FILE "$HOME/.config/summarize/openai.key"
 end
+
+if status is-interactive; and command -q atuin
+    command atuin init fish --disable-up-arrow | source
+end

@@ -272,42 +272,50 @@ setopt HIST_FIND_NO_DUPS
 setopt HIST_REDUCE_BLANKS
 setopt EXTENDED_HISTORY
 
-# --- fzf: Ctrl+R fuzzy history + completions ---
-typeset -a fzf_key_binding_candidates fzf_completion_candidates
-
-fzf_key_binding_candidates=()
-fzf_completion_candidates=()
-
-if [[ -n "${BREW_PREFIX}" ]]; then
-  fzf_key_binding_candidates+=("$BREW_PREFIX/opt/fzf/shell/key-bindings.zsh")
-  fzf_completion_candidates+=("$BREW_PREFIX/opt/fzf/shell/completion.zsh")
+# --- Ctrl+R history search: Atuin or fzf ---
+if [[ -x "$HOME/.atuin/bin/atuin" && -r "$HOME/.atuin/bin/env" ]]; then
+  . "$HOME/.atuin/bin/env"
 fi
 
-fzf_key_binding_candidates+=(
-  /usr/share/fzf/key-bindings.zsh
-  /usr/share/doc/fzf/examples/key-bindings.zsh
-)
+if (( $+commands[atuin] )); then
+  eval "$(command atuin init zsh --disable-up-arrow)"
+elif (( $+commands[fzf] )); then
+  typeset -a fzf_key_binding_candidates fzf_completion_candidates
 
-fzf_completion_candidates+=(
-  /usr/share/fzf/completion.zsh
-  /usr/share/doc/fzf/examples/completion.zsh
-)
+  fzf_key_binding_candidates=()
+  fzf_completion_candidates=()
 
-for fzf_file in "${fzf_key_binding_candidates[@]}"; do
-  if [[ -f "$fzf_file" ]]; then
-    source "$fzf_file"
-    break
+  if [[ -n "${BREW_PREFIX}" ]]; then
+    fzf_key_binding_candidates+=("$BREW_PREFIX/opt/fzf/shell/key-bindings.zsh")
+    fzf_completion_candidates+=("$BREW_PREFIX/opt/fzf/shell/completion.zsh")
   fi
-done
 
-for fzf_file in "${fzf_completion_candidates[@]}"; do
-  if [[ -f "$fzf_file" ]]; then
-    source "$fzf_file"
-    break
-  fi
-done
+  fzf_key_binding_candidates+=(
+    /usr/share/fzf/key-bindings.zsh
+    /usr/share/doc/fzf/examples/key-bindings.zsh
+  )
 
-unset fzf_key_binding_candidates fzf_completion_candidates fzf_file
+  fzf_completion_candidates+=(
+    /usr/share/fzf/completion.zsh
+    /usr/share/doc/fzf/examples/completion.zsh
+  )
+
+  for fzf_file in "${fzf_key_binding_candidates[@]}"; do
+    if [[ -f "$fzf_file" ]]; then
+      source "$fzf_file"
+      break
+    fi
+  done
+
+  for fzf_file in "${fzf_completion_candidates[@]}"; do
+    if [[ -f "$fzf_file" ]]; then
+      source "$fzf_file"
+      break
+    fi
+  done
+
+  unset fzf_key_binding_candidates fzf_completion_candidates fzf_file
+fi
 
 # --- z command via zoxide ---
 if command -v zoxide >/dev/null 2>&1; then
