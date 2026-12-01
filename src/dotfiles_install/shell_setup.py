@@ -339,12 +339,33 @@ def rebuild_bat_cache() -> None:
         state.detail("bat", "Cache rebuild skipped because bat is unavailable")
         return
 
-    if not (home_dir() / ".config/bat/themes").is_dir():
-        state.detail("bat", "Cache rebuild skipped because no custom themes were found")
+    config_dir = Path(run([bat_cmd, "--config-dir"], capture=True).stdout.strip())
+    repo_config = state.DOTFILES_DIR / ".config/bat/config"
+    if (config_dir / "config").resolve() != repo_config:
+        state.detail("bat", "Cache setup skipped because bat uses a separate configuration directory")
         return
 
-    state.detail("bat", "Rebuilding syntax and theme cache")
-    result = run([bat_cmd, "cache", "--build"], check=False, capture=not state.CURRENT_OPTIONS.verbose)
+    builtin_themes = run(
+        [bat_cmd, "--no-config", "--no-custom-assets", "--paging=never", "--color=never", "--list-themes"],
+        check=False,
+        capture=True,
+    )
+    theme_name = "Catppuccin Macchiato"
+    if builtin_themes.returncode or theme_name not in builtin_themes.stdout.splitlines():
+        theme = config_dir / "themes" / f"{theme_name}.tmTheme"
+        theme.parent.mkdir(parents=True, exist_ok=True)
+        if not (theme.exists() or theme.is_symlink()):
+            source = state.DOTFILES_DIR / "src/dotfiles_install/assets" / theme.name
+            theme.symlink_to(source)
+
+    has_custom_assets = any(
+        directory.is_dir() and any(directory.iterdir())
+        for directory in (config_dir / "themes", config_dir / "syntaxes")
+    )
+    action = "--build" if has_custom_assets else "--clear"
+    message = "Rebuilding syntax and theme cache" if has_custom_assets else "Using built-in themes and syntaxes"
+    state.detail("bat", message)
+    result = run([bat_cmd, "cache", action], check=False, capture=not state.CURRENT_OPTIONS.verbose)
     if result.returncode and result.stdout:
         print(result.stdout, end="", flush=True)
     if result.stderr:

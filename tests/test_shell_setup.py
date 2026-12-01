@@ -83,6 +83,60 @@ def test_preserves_non_repo_entries_in_legacy_directory(temp_home: Path, monkeyp
     assert legacy_dir.is_dir()
 
 
+@pytest.mark.parametrize(
+    ("builtin", "custom_syntax", "expected_action"),
+    [(True, False, "--clear"), (True, True, "--build"), (False, False, "--build")],
+)
+def test_bat_theme_migration(
+    temp_home: Path, monkeypatch, builtin: bool, custom_syntax: bool, expected_action: str,
+) -> None:
+    checkout = temp_home / "repo"
+    monkeypatch.setattr(state, "DOTFILES_DIR", checkout)
+    bat_config = temp_home / ".config/bat"
+    repo_config = checkout / ".config/bat/config"
+    theme_name = "Catppuccin Macchiato"
+    fallback = checkout / "src/dotfiles_install/assets" / f"{theme_name}.tmTheme"
+    for path in (repo_config, fallback):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    theme = bat_config / "themes" / fallback.name
+    theme.parent.mkdir(parents=True)
+    theme.symlink_to(checkout / ".config/bat/themes" / theme.name)
+    (bat_config / "config").symlink_to(repo_config)
+    if custom_syntax:
+        syntax = bat_config / "syntaxes" / "personal.sublime-syntax"
+        syntax.parent.mkdir()
+        syntax.touch()
+
+    cache_actions = []
+
+    def run_bat(args, **kwargs):
+        if args[1] == "--config-dir":
+            output = str(bat_config)
+        elif "--list-themes" in args:
+            assert "--no-custom-assets" in args
+            output = theme_name if builtin else "TwoDark"
+        else:
+            assert args[1] == "cache"
+            cache_actions.append(args[2])
+            output = ""
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    monkeypatch.setattr(shell_setup.shutil, "which", lambda name: "/usr/bin/batcat" if name == "batcat" else None)
+    monkeypatch.setattr(shell_setup, "run", run_bat)
+
+    shell_setup.remove_legacy_stow_targets()
+    shell_setup.rebuild_bat_cache()
+
+    assert cache_actions == [expected_action]
+    if builtin:
+        assert not theme.is_symlink()
+    else:
+        assert theme.resolve() == fallback
+    if custom_syntax:
+        assert syntax.is_file()
+
+
 def test_precreates_missing_stow_directory(temp_home: Path, monkeypatch) -> None:
     physical_home = temp_home.resolve()
     monkeypatch.setattr(shell_setup, "PRECREATED_STOW_DIRECTORIES", [".config/opencode"])
