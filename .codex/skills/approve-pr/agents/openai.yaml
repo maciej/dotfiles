@@ -1,0 +1,5 @@
+interface:
+  display_name: "Approve PR"
+
+policy:
+  allow_implicit_invocation: false
