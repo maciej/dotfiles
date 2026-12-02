@@ -61,9 +61,10 @@ Both Linux install modes install the pinned, SHA-256-verified Worktrunk binary
 into `~/.local/bin` on ARM64 and x86-64. The installer skips Worktrunk if Cargo
 already manages it. Full macOS installs get Worktrunk through Homebrew.
 
-On Debian-based systems the system installer gets LazyGit through apt when
-available. It can install a pinned, SHA-256-verified upstream binary when apt
-has no package.
+On Linux, `--local` installs the pinned, SHA-256-verified Lazygit release into
+`~/.local/bin` on ARM64, ARMv6/ARMv7, and x86-64. Use `--local --upgrade` to
+reinstall the pinned version. The Debian system installer prefers apt and uses
+the same release when apt has no package.
 
 Both install modes set F6 and Shift+Down to decrease Codex reasoning effort
 and F7 and Shift+Up to increase it. Each install reapplies these bindings in
@@ -84,8 +85,8 @@ The full Homebrew install includes the official `bambu-studio` cask. The stowed
 
 ### Editor
 
-- Local sessions use **Zed** (`zed --wait`) as the default editor.
-- SSH / non-GUI sessions use **Helix** (`hx`) as the terminal fallback (then Vim if Helix is unavailable).
+Zsh and Fish prefer **Zed** (`zed --wait`) for local sessions when it is
+available. Over SSH or without Zed, they use **Helix** (`hx`), then Vim.
 
 ## Details
 

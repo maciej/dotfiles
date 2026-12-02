@@ -142,6 +142,15 @@ def install_lazygit_linux() -> None:
         sudo_apt_get("install", "-y", "lazygit")
         return
 
+    install_lazygit_linux_local()
+
+
+def install_lazygit_linux_local() -> None:
+    binary_path = home_dir() / ".local/bin/lazygit"
+    if is_executable(binary_path) and not state.CURRENT_OPTIONS.upgrade:
+        status("OK", "LazyGit", "Already installed")
+        return
+
     machine = uname("-m")
     arch = {
         "aarch64": "arm64",
@@ -152,7 +161,7 @@ def install_lazygit_linux() -> None:
     }.get(machine, machine)
     checksum = LAZYGIT_LINUX_SHA256.get(arch)
     if checksum is None:
-        status("SKIP", "LazyGit", f"No apt package or pinned binary for {machine or 'unknown architecture'}")
+        status("SKIP", "LazyGit", f"No pinned Linux binary for {machine or 'unknown architecture'}")
         return
 
     asset = f"lazygit_{LAZYGIT_VERSION}_linux_{arch}.tar.gz"
@@ -162,9 +171,7 @@ def install_lazygit_linux() -> None:
         with managed_temp_dir(LAZYGIT_TEMP_MIN_FREE_BYTES, "LazyGit archive download", "lazygit") as temp_dir:
             archive_path = temp_dir / asset
             curl_download(url, archive_path)
-            install_verified_archive_binary(
-                archive_path, "lazygit", home_dir() / ".local/bin/lazygit", checksum,
-            )
+            install_verified_archive_binary(archive_path, "lazygit", binary_path, checksum)
     except (InstallerError, OSError, subprocess.CalledProcessError) as exc:
         status("WARN", "LazyGit", f"Could not install optional release: {exc}")
         return

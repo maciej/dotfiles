@@ -71,6 +71,10 @@ else
   if command -v zed >/dev/null 2>&1; then
     export EDITOR="$HOME/.local/bin/wait-zed"
     export VISUAL="$HOME/.local/bin/wait-zed"
+    # Let Git tools recognize Zed by its executable name.
+    if [[ ! -v GIT_EDITOR ]]; then
+      export GIT_EDITOR="zed --wait"
+    fi
   elif command -v hx >/dev/null 2>&1; then
     export EDITOR=hx
     export VISUAL=hx

@@ -130,7 +130,7 @@ def test_worktrunk_installer_skips_cargo_even_when_upgrading(
 
 
 @pytest.mark.parametrize(("local", "apt_host"), [(True, False), (False, True), (False, False)])
-def test_linux_install_modes_include_worktrunk(
+def test_linux_install_modes_route_worktrunk_and_lazygit(
     monkeypatch: pytest.MonkeyPatch, local: bool, apt_host: bool,
 ) -> None:
     monkeypatch.setattr(cli, "uname", lambda _: "Linux")
@@ -139,15 +139,48 @@ def test_linux_install_modes_include_worktrunk(
         "ensure_user_local_bin_on_path", "install_apt_packages", "install_bat_local",
         "install_git_delta_local", "install_git_delta_linux",
         "install_helix_local", "install_helix_linux", "install_codex_cli_local", "install_uv_tools",
-        "install_lazygit_linux", "install_ghostty_terminfo", "finish_stow_and_shell_setup",
+        "install_ghostty_terminfo", "finish_stow_and_shell_setup",
     ):
         monkeypatch.setattr(cli, name, Mock())
     worktrunk = Mock()
+    local_lazygit = Mock()
+    system_lazygit = Mock()
     monkeypatch.setattr(cli, "install_worktrunk_linux_local", worktrunk)
+    monkeypatch.setattr(cli, "install_lazygit_linux_local", local_lazygit)
+    monkeypatch.setattr(cli, "install_lazygit_linux", system_lazygit)
 
     cli.main_install(installer.Options(local_install=local))
 
     worktrunk.assert_called_once_with()
+    assert local_lazygit.call_count == int(local)
+    assert system_lazygit.call_count == int(not local and apt_host)
+
+
+def test_lazygit_local_installer_refreshes_existing_binary_only_on_upgrade(
+    temp_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binary = temp_home / ".local/bin/lazygit"
+    binary.parent.mkdir(parents=True)
+    make_executable(binary, "existing binary")
+    monkeypatch.setattr(tools, "uname", lambda _: "aarch64")
+    download = Mock()
+    install = Mock()
+    monkeypatch.setattr(tools, "curl_download", download)
+    monkeypatch.setattr(tools, "install_verified_archive_binary", install)
+    for name in ("apt_package_installed", "apt_package_available", "sudo_apt_get"):
+        monkeypatch.setattr(tools, name, Mock(side_effect=AssertionError("Unexpected apt call")))
+
+    tools.install_lazygit_linux_local()
+
+    download.assert_not_called()
+    install.assert_not_called()
+
+    monkeypatch.setattr(state.CURRENT_OPTIONS, "upgrade", True)
+    tools.install_lazygit_linux_local()
+
+    download.assert_called_once()
+    _, archive_path = download.call_args.args
+    install.assert_called_once_with(archive_path, "lazygit", binary, tools.LAZYGIT_LINUX_SHA256["arm64"])
 
 
 @pytest.mark.parametrize(

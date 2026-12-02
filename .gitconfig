@@ -31,7 +31,6 @@
 	excludesfile = ~/.gitignore
 	autocrlf = input
 	precomposeunicode = true
-	editor = zed --wait
 	filemode = false
 	fsmonitor = false
 	untrackedCache = true

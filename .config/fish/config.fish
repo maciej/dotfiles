@@ -118,6 +118,10 @@ else
     if command -q zed
         set -gx EDITOR "$HOME/.local/bin/wait-zed"
         set -gx VISUAL "$HOME/.local/bin/wait-zed"
+        # Let Git tools recognize Zed by its executable name.
+        if not set -q GIT_EDITOR
+            set -gx GIT_EDITOR 'zed --wait'
+        end
     else if command -q hx
         set -gx EDITOR hx
         set -gx VISUAL hx

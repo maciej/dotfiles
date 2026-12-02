@@ -40,6 +40,7 @@ from .tools import (
     install_kubectl_linux_local,
     install_kubie_linux_local,
     install_lazygit_linux,
+    install_lazygit_linux_local,
     install_worktrunk_linux_local,
 )
 
@@ -51,6 +52,7 @@ def local_install(options: Options) -> None:
     install_helix_local()
     install_codex_cli_local()
     if uname("-s") == "Linux":
+        install_lazygit_linux_local()
         install_worktrunk_linux_local()
     finish_stow_and_shell_setup(options)
 

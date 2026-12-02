@@ -144,9 +144,8 @@ Install dotfiles packages and link configuration files.
 Options:
   --local              Link dotfiles and install user-local tools only. This
                        installs bat, git-delta, Helix, Codex CLI, and on Linux,
-                       Worktrunk into user-local locations. It does not install
-                       system packages. Also remember this as the
-                       default for future installs on this host.
+                       Lazygit and Worktrunk into user-local locations. This
+                       also becomes the default for future installs.
   --system             Run a full system install even when the local-install
                        default marker exists, and remove that marker.
   --no-local           Alias for --system.
@@ -156,9 +155,10 @@ Options:
   --with GROUP         Include optional tool group(s). May be repeated or use
                        comma-separated values. Available groups:
                        k8s (kubectl, kubie). Not valid with --local.
-  --upgrade            On Linux, upgrade eligible user-local tools and reinstall
-                       dotfiles-managed Worktrunk at its pinned version. Does
-                       not run apt upgrade or brew upgrade.
+  --upgrade            On Linux, upgrade eligible user-local tools, reinstall
+                       Worktrunk at its pinned version, and in local mode
+                       reinstall Lazygit at its pinned version. Does not run
+                       apt upgrade or brew upgrade.
   --sync-zed-settings  Regenerate ~/.config/zed/settings.json from the tracked
                        shared settings after linking dotfiles.
   --verbose            Show individual package checks and filesystem changes.
