@@ -143,12 +143,16 @@ if (( $+commands[wt] )); then
   review-pr() {
     emulate -L zsh
     setopt extendedglob
-    local usage='Usage: review-pr [--claude] <GitHub pull request URL>'
-    local agent=codex
-    if [[ ${1-} == --claude ]]; then
-      agent=claude
+    local usage='Usage: review-pr [--claude] [-y|--submit] <GitHub pull request URL>'
+    local agent=codex submit=0
+    while (( $# )); do
+      case $1 in
+        --claude) agent=claude ;;
+        -y|--submit) submit=1 ;;
+        *) break ;;
+      esac
       shift
-    fi
+    done
     local pr_pattern='^https://github[.]com/([a-zA-Z0-9-]{1,39})/([a-zA-Z0-9_.-]{1,100})/pull/([1-9][0-9]{0,19})([/?#].*)?$'
     local remote_pattern='^(https://([^/@[:space:]]+@)?github[.]com(:443)?/|ssh://git@(github[.]com(:22)?|ssh[.]github[.]com:443)/|git@github[.]com:)(.+)$'
     if (( $# == 1 )) && [[ $1 == -h || $1 == --help ]]; then
@@ -193,7 +197,7 @@ if (( $+commands[wt] )); then
       print -ru2 -- "review-pr: $agent is required"
       return 1
     fi
-    if [[ $agent == codex ]] && (( ! $+commands[codex-paste-draft] )); then
+    if [[ $agent == codex ]] && (( ! submit && ! $+commands[codex-paste-draft] )); then
       print -ru2 -- 'review-pr: codex-paste-draft is required'
       return 1
     fi
@@ -201,6 +205,11 @@ if (( $+commands[wt] )); then
     local draft="This worktree is at the head of $url.
 
 Explain and review the PR."
+    local -a agent_args
+    if (( submit )); then
+      agent_args=(-- "$draft")
+      draft=''
+    fi
     local nonce branch review_ref head
     nonce=$(command openssl rand -hex 6) || return
     branch="review-$number-$nonce"
@@ -215,7 +224,7 @@ Explain and review the PR."
         -- "$remote" "refs/pull/$number/head:$review_ref" || return
       head=$(command git -C "$checkout" rev-parse --verify "$review_ref^{commit}") || return
       builtin cd -- "$checkout" || return
-      _wt-agent "$agent" "$draft" --base "$head" "$branch"
+      _wt-agent "$agent" "$draft" --base "$head" "$branch" "${agent_args[@]}"
     } always {
       command git -C "$repo_root" update-ref -d "$review_ref"
     }

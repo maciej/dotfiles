@@ -39,7 +39,16 @@ PR_URL = "https://github.com/example-org/example-project/pull/42"
         ),
     ],
 )
-@pytest.mark.parametrize("agent", ["codex", "claude"])
+@pytest.mark.parametrize(
+    ("options", "expected_launcher", "launcher_options"),
+    [
+        ([], "codex-paste-draft", []),
+        (["--claude"], "claude", ["--prefill"]),
+        (["-y"], "codex", []),
+        (["--submit"], "codex", []),
+        (["--submit", "--claude"], "claude", []),
+    ],
+)
 def test_review_starts_at_fetched_pr_head(
     temp_home: Path,
     fake_bin: Path,
@@ -49,7 +58,9 @@ def test_review_starts_at_fetched_pr_head(
     pr_url: str,
     suffix: str,
     ssh_over_https: bool,
-    agent: str,
+    options: list[str],
+    expected_launcher: str,
+    launcher_options: list[str],
 ) -> None:
     zsh = shutil.which("zsh")
     git_binary = shutil.which("git")
@@ -146,20 +157,17 @@ def test_review_starts_at_fetched_pr_head(
         """,
     )
     (fake_bin / "wt-agent-switch").symlink_to(ROOT_DIR / ".local/bin/wt-agent-switch")
-    make_executable(
-        fake_bin / "codex", '#!/bin/sh\n[ "$1" = completion ] && exit 0\nexit 98\n'
-    )
-    for launcher in ("codex-paste-draft", "claude"):
+    for launcher in ("codex", "codex-paste-draft", "claude"):
         make_executable(
             fake_bin / launcher,
             """
             #!/bin/sh
+            [ "${1-}" != completion ] || exit 0
             printf '%s\n' "${0##*/}" "$PWD" "$#" "$@" > "$HOME/launcher.log"
             exit 7
             """,
         )
 
-    options = ["--claude"] if agent == "claude" else []
     master, terminal = pty.openpty()
     try:
         result = subprocess.run(
@@ -186,13 +194,11 @@ def test_review_starts_at_fetched_pr_head(
 
     worktree = temp_home / "review tree"
     assert result.returncode == 7, result.stderr
-    expected_launcher = "claude" if agent == "claude" else "codex-paste-draft"
-    prefill = ["--prefill"] if agent == "claude" else []
     assert (temp_home / "launcher.log").read_text().splitlines() == [
         expected_launcher,
         str(worktree.resolve()),
-        str(len(prefill) + 1),
-        *prefill,
+        str(len(launcher_options) + 1),
+        *launcher_options,
         f"This worktree is at the head of {pr_url}.",
         "",
         "Explain and review the PR.",

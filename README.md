@@ -110,6 +110,13 @@ and review. Press Enter when ready. The Codex launcher uses the idle status
 emitted by recent Codex CLIs to time the paste. If it never receives that
 status, it prints the draft after Codex exits.
 
+Add `-y` or `--submit` before the URL to start either agent with the review
+prompt already submitted.
+
+```zsh
+review-pr --submit https://github.com/example-org/example-project/pull/42
+```
+
 ### Zed settings workflow
 
 > Note: the current `zed-settings` handling is a workaround for [zed issue 20038](https://github.com/zed-industries/zed/issues/20038), which requests a JSON import/include mechanism (a settings `includes` file list). Revise the script once that feature is implemented.
