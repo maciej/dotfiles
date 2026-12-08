@@ -79,9 +79,9 @@ for your agent. The dotfiles installer cleans up links from the previous Stow-ma
 
 ### Bambu printing tools (macOS)
 
-The full Homebrew install includes the official `bambu-studio` cask. The stowed
-`~/.local/bin/bambu-studio` launcher runs the Bambu Studio app executable, so
-`bambu-studio --help` works from the shell.
+Bambu Studio is installed separately. The stowed `~/.local/bin/bambu-studio`
+launcher runs the app executable, so `bambu-studio --help` works from the shell
+once the app is installed.
 
 ### Editor
 

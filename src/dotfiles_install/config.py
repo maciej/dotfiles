@@ -53,7 +53,6 @@ APT_PACKAGES = [
 ]
 
 BREW_CASKS = [
-    "bambu-studio",
     "brave-browser",
     "claude-code",
     "codex",
