@@ -4,6 +4,9 @@ theme = "catppuccin_macchiato"
 # Use OSC 52 so yanking to the system clipboard works through SSH in Ghostty.
 clipboard-provider = "termcode"
 
+[editor.file-picker]
+hidden = false
+
 [editor.soft-wrap]
 enable = true
 
